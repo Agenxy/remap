@@ -56,8 +56,8 @@ authenticate it.
 signature:
 
 ```text
-dist/Remap-0.2.0-arm64.pkg
-dist/Remap-0.2.0-arm64.pkg.sig
+dist/Remap-0.2.1-arm64.pkg
+dist/Remap-0.2.1-arm64.pkg.sig
 ```
 
 The signature uses Remap's dedicated release key, identity `remap-release`, and
@@ -77,7 +77,7 @@ The corresponding public key is committed at
 `SHA256:UNkUo9rEtVK+N92onnYn1C9d6U2cCkuTOYFvZIW/dgQ`. A release build refuses any
 pin marked `remap-release-development-only`.
 
-A development package, `dist/Remap-0.2.0-arm64-development.pkg`, is built with
+A development package, `dist/Remap-0.2.1-arm64-development.pkg`, is built with
 `REMAP_DEVELOPMENT_PACKAGE=1` and signed by the passphrase-less file key named by
 `REMAP_RELEASE_SIGNING_KEY`, against its own pin,
 `docs/release/remap-development-signing-key.pub`. The two pins are never mixed:
@@ -87,7 +87,7 @@ installer embeds that key and not the other. `make install-package-macos` checks
 a development package against the development pin only when
 `REMAP_DEVELOPMENT_PACKAGE=1` is set, and anything else against the release pin.
 
-A rehearsal package, `dist/Remap-0.2.0-arm64-rehearsal.pkg`, is a third kind
+A rehearsal package, `dist/Remap-0.2.1-arm64-rehearsal.pkg`, is a third kind
 (ADR-0035), built with `REMAP_REHEARSAL_PACKAGE=1` and signed by the rehearsal
 Enclave key named by `REMAP_REHEARSAL_SE_KEY`, against its own pin,
 `docs/release/remap-rehearsal-signing-key.pub`. That pin is not committed yet:
@@ -180,7 +180,7 @@ DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer \
   make release-evidence
 ```
 
-The fixed local output is `dist/remap-0.2.0-source-evidence`. Generation fails
+The fixed local output is `dist/remap-0.2.1-source-evidence`. Generation fails
 instead of replacing an existing evidence directory. Verify the same archive
 and evidence bytes later:
 
@@ -201,8 +201,8 @@ artifact set:
 mise install
 DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer \
   mise exec -- uv run python -m tools.remap_release_evidence create \
-  --artifact remap-0.2.0.crate=target/package/remap-0.2.0.crate \
-  --evidence dist/remap-0.2.0-evidence
+  --artifact remap-0.2.1.crate=target/package/remap-0.2.1.crate \
+  --evidence dist/remap-0.2.1-evidence
 ```
 
 Verify the same bytes later:
@@ -210,8 +210,8 @@ Verify the same bytes later:
 ```sh
 DEVELOPER_DIR=/Applications/Xcode-27.2.0.app/Contents/Developer \
   mise exec -- uv run python -m tools.remap_release_evidence verify \
-  --artifact remap-0.2.0.crate=target/package/remap-0.2.0.crate \
-  --evidence dist/remap-0.2.0-evidence
+  --artifact remap-0.2.1.crate=target/package/remap-0.2.1.crate \
+  --evidence dist/remap-0.2.1-evidence
 ```
 
 The selected Xcode build is checked before SwiftPM inventory. Supplying

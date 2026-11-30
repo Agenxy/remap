@@ -4,7 +4,7 @@ Remap follows semantic versioning while the public interfaces are still young.
 Every release keeps source installation, signed distribution, and supported
 platform claims separate.
 
-## Unreleased
+## 0.2.1 - 2026-11-28
 
 - Pages served from a Supgang peer load completely. A peer allows only a few
   tunnels at once (four by default), and the gateway opened one per request,

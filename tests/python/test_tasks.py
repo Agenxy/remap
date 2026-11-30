@@ -34,6 +34,7 @@ from tools.remap_release_signing import (
     ReleaseSigning,
 )
 from tools.remap_tasks import (
+    PRODUCT_VERSION,
     task_build_macos_app,
     task_help,
     task_install,
@@ -375,8 +376,12 @@ class NativeProductTaskTests(unittest.TestCase):
             task_recover()
             task_uninstall()
 
-        install.assert_any_call(Path(__file__).resolve().parents[2], "0.2.0", "install")
-        install.assert_any_call(Path(__file__).resolve().parents[2], "0.2.0", "update")
+        install.assert_any_call(
+            Path(__file__).resolve().parents[2], PRODUCT_VERSION, "install"
+        )
+        install.assert_any_call(
+            Path(__file__).resolve().parents[2], PRODUCT_VERSION, "update"
+        )
         root = Path(__file__).resolve().parents[2]
         recover.assert_called_once_with(root)
         uninstall.assert_called_once_with(root)
