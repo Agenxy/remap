@@ -61,7 +61,7 @@ def confirm_approval(
     destination = output_stream or sys.stdout
     if source.isatty():
         expected = f"approve {token[:APPROVAL_PREFIX_LENGTH]}"
-        prompt = f"Type '{expected}' to approve this exact {operation} preview: "
+        prompt = f"Type '{expected}' to approve this {operation}: "
     else:
         expected = token
         prompt = (
@@ -78,5 +78,5 @@ def confirm_approval(
         raise RuntimeError(
             "Approval was not confirmed. No Remap product state changed. " + action
         )
-    print("Approval confirmed. Applying only the reviewed state.", file=destination)
+    print("Approved. Applying the changes shown above.", file=destination)
     return token

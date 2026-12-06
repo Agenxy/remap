@@ -659,7 +659,7 @@ pub(crate) fn server_implementation() -> Implementation {
     // Reverse-DNS, as the installed launchd label and Supgang's server already are.
     Implementation::new("org.agenxy.remap", env!("CARGO_PKG_VERSION"))
         .with_title("Remap")
-        .with_description("Local authority for arbitrary name-to-service mappings")
+        .with_description("Maps names you choose to addresses and services on this computer")
         .with_website_url("https://github.com/agenxy/remap")
         .with_icons(vec![
             rmcp::model::Icon::new(mark_data_uri())

@@ -98,8 +98,7 @@ const mount = async (
   await page.setContent('<iframe id="app" title="Remap dashboard"></iframe>');
   await installHost(page, await dashboardDocument(), serverTools, revisions);
   const notice = page.frameLocator("#app").locator("#notice");
-  const expected =
-    serverTools === null ? "Connected." : /Connected|Registry state is current|Refresh failed/;
+  const expected = serverTools === null ? "Connected." : /Connected|Up to date|Refresh failed/;
   await expect(notice).toContainText(expected);
 };
 
@@ -285,7 +284,7 @@ test("shows landing-only changes and advisories", async ({ page }) => {
   await send(page, "ui/notifications/tool-result", toolResult("Landing changed.", preview));
   await expect(outcome.locator(".effect-change")).toContainText("landing /old");
   await expect(outcome.locator(".effect-change")).toContainText("landing /new?token=A%2Fb");
-  await expect(outcome.locator(".advisory")).toHaveText(`Advisory: ${warning}`);
+  await expect(outcome.locator(".advisory")).toHaveText(`Note: ${warning}`);
   await expect(outcome.locator(".advisory")).toBeVisible();
   expect(await frame.locator("img").count()).toBe(0);
   expect(errors).toEqual([]);
@@ -336,7 +335,7 @@ test("keeps hostile text inert and describes cancelled outcomes safely", async (
   await expect(frame.locator("#outcome")).toContainText("not retryable");
   await expect(frame.locator("#outcome")).toContainText("scope: test");
   await send(page, "ui/notifications/tool-cancelled", { reason: "user changed direction" });
-  await expect(frame.locator("#outcome")).toContainText("state may have changed");
+  await expect(frame.locator("#outcome")).toContainText("may still have taken effect");
   await expect(frame.locator("#outcome")).toContainText("user changed direction");
   expect(errors).toEqual([]);
 });
@@ -391,7 +390,7 @@ test("keeps out-of-order registry notifications revision coherent", async ({ pag
   await expect(frame.locator("#mappings")).toContainText("atlas");
   await send(page, "ui/notifications/tool-result", toolResult("Old status.", statusData(3)));
   await expect(frame.locator("#revision")).toHaveText("4");
-  await expect(frame.locator("#notice")).toHaveText("Ignored an older registry snapshot.");
+  await expect(frame.locator("#notice")).toHaveText("Skipped an older update.");
   expect(errors).toEqual([]);
 });
 
@@ -403,7 +402,7 @@ test("refreshes through serverTools and retries incoherent snapshots", async ({ 
     [3, 3],
   ]);
   const frame = page.frameLocator("#app");
-  await expect(frame.locator("#notice")).toHaveText("Registry state is current.");
+  await expect(frame.locator("#notice")).toHaveText("Up to date.");
   await expect(frame.locator("#revision")).toHaveText("3");
   const calls = await hostCalls(page);
   expect(calls.filter((name) => name === "remap_status")).toHaveLength(3);
@@ -434,7 +433,7 @@ test("rejects malformed MCP Apps initialization results", async ({ page }) => {
   ]) {
     await mountWithInitialization(page, result);
     const frame = page.frameLocator("#app");
-    await expect(frame.locator("#notice")).toContainText("incompatible MCP Apps");
+    await expect(frame.locator("#notice")).toContainText("not compatible with the Remap panel");
     const methods = await hostMethods(page);
     expect(methods).not.toContain("ui/notifications/initialized");
   }
