@@ -20,7 +20,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let script = read("app/dashboard.js")?.replace("</script", "<\\/script");
     let html = replace_once(&template, "__REMAP_STYLE__", &style)?;
     let html = replace_once(&html, "__REMAP_SCRIPT__", &script)?;
-    let html = replace_once(&html, "__REMAP_VERSION__", env!("CARGO_PKG_VERSION"))?;
     let output = env::var_os("OUT_DIR")
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::other("Cargo did not provide OUT_DIR"))?;
