@@ -53,8 +53,8 @@ Python, an Apple Developer account, or a paid Apple service.
 
 Download these four files from the same Remap release:
 
-- `Remap-0.2.0-arm64.pkg`
-- `Remap-0.2.0-arm64.pkg.sig`
+- `Remap-0.2.1-arm64.pkg`
+- `Remap-0.2.1-arm64.pkg.sig`
 - `remap-release-signing-key.pub`
 - `remap-release-installer.pem`
 
@@ -112,7 +112,7 @@ clean Mac before it reaches GitHub
 rehearsal does not use the commands above. Its package has no Apple Installer
 signature, the rehearsal root serves no installer certificate, and nothing
 served beside the package is trusted. The rehearsal root serves
-`Remap-0.2.0-arm64-rehearsal.pkg`, its `.sig`, the pin file
+`Remap-0.2.1-arm64-rehearsal.pkg`, its `.sig`, the pin file
 `remap-rehearsal-signing-key.pub` (comment `remap-release-rehearsal-only`), and
 `SHA256SUMS`.
 

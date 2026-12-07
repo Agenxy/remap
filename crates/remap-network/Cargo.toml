@@ -19,7 +19,7 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
-remap-core = { path = "../remap-core", version = "=0.2.0" }
+remap-core = { path = "../remap-core", version = "=0.2.1" }
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -13,12 +13,12 @@ readme = "../../README.md"
 crossterm.workspace = true
 futures.workspace = true
 ratatui.workspace = true
-remap-protocol = { path = "../remap-protocol", version = "=0.2.0" }
+remap-protocol = { path = "../remap-protocol", version = "=0.2.1" }
 tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-remapd = { path = "../remapd", version = "=0.2.0" }
+remapd = { path = "../remapd", version = "=0.2.1" }
 tempfile.workspace = true
 
 [package.metadata.docs.rs]

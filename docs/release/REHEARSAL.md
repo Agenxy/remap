@@ -138,7 +138,7 @@ page over HTTPS; `REF` is the branch that carries the pin commit.
 FINGERPRINT='SHA256:<the published fingerprint>'
 REF=main
 ROOT_URL=http://127.0.0.1:14331/remap
-VERSION=0.2.0
+VERSION=0.2.1
 PACKAGE="Remap-$VERSION-arm64-rehearsal.pkg"
 GITHUB="https://raw.githubusercontent.com/Agenxy/remap/$REF/docs/release"
 ```
@@ -207,7 +207,7 @@ the package only as a rehearsal:
 
 ```sh
 make install-package-macos REMAP_REHEARSAL_PACKAGE=1 \
-  REMAP_MACOS_PACKAGE=dist/Remap-0.2.0-arm64-rehearsal.pkg
+  REMAP_MACOS_PACKAGE=dist/Remap-0.2.1-arm64-rehearsal.pkg
 ```
 
 ## Rotating and revoking the signer

@@ -21,6 +21,8 @@ platform claims separate.
   already held for TCP; it picks another, at most 32 times. An explicit port
   is still bound exactly once.
 
+## 0.2.1 - 2026-11-28
+
 - Pages served from a Supgang peer load completely. A peer allows only a few
   tunnels at once (four by default), and the gateway opened one per request,
   so a page's parallel requests for styles and scripts beyond the limit failed

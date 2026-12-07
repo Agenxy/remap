@@ -17,10 +17,10 @@ path = "src/main.rs"
 chrono.workspace = true
 clap.workspace = true
 nix.workspace = true
-remap-core = { path = "../remap-core", version = "=0.2.0" }
-remap-network = { path = "../remap-network", version = "=0.2.0" }
-remap-protocol = { path = "../remap-protocol", version = "=0.2.0" }
-remap-registry = { path = "../remap-registry", version = "=0.2.0" }
+remap-core = { path = "../remap-core", version = "=0.2.1" }
+remap-network = { path = "../remap-network", version = "=0.2.1" }
+remap-protocol = { path = "../remap-protocol", version = "=0.2.1" }
+remap-registry = { path = "../remap-registry", version = "=0.2.1" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -31,7 +31,7 @@ uuid.workspace = true
 raunch.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-remap-linux = { path = "../remap-linux", version = "=0.2.0" }
+remap-linux = { path = "../remap-linux", version = "=0.2.1" }
 
 [lib]
 name = "remapd"

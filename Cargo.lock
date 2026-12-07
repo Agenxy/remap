@@ -1914,7 +1914,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "remap"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1936,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "remap-console"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crossterm",
  "futures",
@@ -1950,14 +1950,14 @@ dependencies = [
 
 [[package]]
 name = "remap-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "remap-linux"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "nix",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "remap-linux-system"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "clap",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "remap-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures",
  "jsonschema",
@@ -2013,7 +2013,7 @@ dependencies = [
 
 [[package]]
 name = "remap-network"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -2039,7 +2039,7 @@ dependencies = [
 
 [[package]]
 name = "remap-protocol"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "nix",
  "schemars",
@@ -2052,7 +2052,7 @@ dependencies = [
 
 [[package]]
 name = "remap-quality"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "proc-macro2",
@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "remap-registry"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "remap-core",
  "remap-protocol",
@@ -2075,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "remap-web"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -2092,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "remapd"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "clap",

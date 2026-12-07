@@ -22,7 +22,7 @@ Groups, and provisioning profiles are not guessed or claimed.
 
 ## Prebuilt package
 
-`make package-macos` builds `dist/Remap-0.2.0-arm64.pkg` and its detached SSH
+`make package-macos` builds `dist/Remap-0.2.1-arm64.pkg` and its detached SSH
 signature. The package uses native Mach-O `preinstall` and `postinstall`
 executables; there is no installer shell script. The package is not Developer
 ID signed or notarized. Remap signs the complete XAR with a pinned self-signed

@@ -20,8 +20,8 @@ Developer account, or a paid Apple service.
 
 Download these files from the same Remap release into one directory:
 
-- `Remap-0.2.0-arm64.pkg`
-- `Remap-0.2.0-arm64.pkg.sig`
+- `Remap-0.2.1-arm64.pkg`
+- `Remap-0.2.1-arm64.pkg.sig`
 - `remap-release-signing-key.pub`
 - `remap-release-installer.pem`
 
@@ -53,8 +53,8 @@ ssh-keygen -Y verify \
   -f remap-allowed-signers \
   -I remap-release \
   -n remap-package-v1 \
-  -s Remap-0.2.0-arm64.pkg.sig \
-  < Remap-0.2.0-arm64.pkg
+  -s Remap-0.2.1-arm64.pkg.sig \
+  < Remap-0.2.1-arm64.pkg
 ```
 
 Continue only if the final command says the signature is good for
@@ -65,7 +65,7 @@ change system trust.
 Also inspect the complete Apple Installer signature:
 
 ```sh
-pkgutil --check-signature Remap-0.2.0-arm64.pkg
+pkgutil --check-signature Remap-0.2.1-arm64.pkg
 ```
 
 The signer must be `Remap Release Installer` with SHA-256 fingerprint
@@ -121,12 +121,12 @@ that copy:
 install_dir="$(sudo mktemp -d /private/var/tmp/org.agenxy.Remap.install.XXXXXX)"
 sudo chmod 0755 "$install_dir"
 sudo install -o root -g wheel -m 0444 \
-  Remap-0.2.0-arm64.pkg "$install_dir/Remap.pkg"
+  Remap-0.2.1-arm64.pkg "$install_dir/Remap.pkg"
 ssh-keygen -Y verify \
   -f remap-allowed-signers \
   -I remap-release \
   -n remap-package-v1 \
-  -s Remap-0.2.0-arm64.pkg.sig \
+  -s Remap-0.2.1-arm64.pkg.sig \
   < "$install_dir/Remap.pkg" && \
 sudo installer -pkg "$install_dir/Remap.pkg" -target /
 sudo /bin/unlink "$install_dir/Remap.pkg"
