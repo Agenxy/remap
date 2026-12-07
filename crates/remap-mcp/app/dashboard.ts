@@ -77,7 +77,7 @@ const acceptRegistryState = (envelope: JsonRecord, data: JsonRecord): void => {
   const other = status ? state.list : state.status;
   const otherRevision = resultDataRevision(other);
   if (revision !== null && otherRevision !== null && revision < otherRevision) {
-    setNotice("Ignored an older registry snapshot.", false);
+    setNotice("Skipped an older update.", false);
     return;
   }
   if (status) {
@@ -90,7 +90,7 @@ const acceptRegistryState = (envelope: JsonRecord, data: JsonRecord): void => {
     else state.status = null;
   }
   state.outcome = null;
-  setRegistryStateNotice(asString(envelope.summary) ?? "Registry state is current.");
+  setRegistryStateNotice(asString(envelope.summary) ?? "Up to date.");
 };
 
 const setRegistryStateNotice = (fallback: string): void => {
@@ -134,8 +134,8 @@ const handleNotification = (method: string, params: unknown): void => {
     const reason = asString(asRecord(params)?.reason);
     const summary =
       reason === null
-        ? "The request was cancelled. Authoritative state may have changed; refresh before retrying."
-        : `The request was cancelled (${reason}). Authoritative state may have changed; refresh before retrying.`;
+        ? "The request was cancelled. It may still have taken effect; refresh before trying again."
+        : `The request was cancelled (${reason}). It may still have taken effect; refresh before trying again.`;
     state.outcome = { kind: "cancelled", summary, data: null };
     setNotice(summary, false);
     draw();
@@ -154,15 +154,12 @@ bridge = new AppBridge(handleNotification);
 const refresh = async (): Promise<void> => {
   if (tornDown) return;
   if (!hostCanCall) {
-    setNotice(
-      "This host does not allow app-to-tool calls. Invoke remap_status or remap_list to refresh the panel.",
-      false,
-    );
+    setNotice("This app can't refresh the panel itself. Ask your agent to run remap_list.", false);
     return;
   }
   const button = refreshButton();
   button.disabled = true;
-  setNotice("Reading authoritative state…", false);
+  setNotice("Loading…", false);
   try {
     await refreshCoherentSnapshot();
   } catch (error) {
@@ -185,7 +182,7 @@ const refreshCoherentSnapshot = async (): Promise<void> => {
     if (revisions[0] !== null && revisions[0] === revisions[1]) {
       accept(last[0]);
       accept(last[1]);
-      setRegistryStateNotice("Registry state is current.");
+      setRegistryStateNotice("Up to date.");
       announce("Remap registry refreshed");
       return;
     }
@@ -196,9 +193,7 @@ const refreshCoherentSnapshot = async (): Promise<void> => {
   const newest =
     statusRevision !== null && statusRevision > (listRevision ?? -1) ? last[0] : last[1];
   accept(newest);
-  setRegistryStateNotice(
-    "The registry changed during refresh. Showing the latest coherent mapping page.",
-  );
+  setRegistryStateNotice("Mappings changed while loading. Showing the latest.");
 };
 
 const readSnapshot = async (): Promise<[unknown, unknown]> => {
@@ -230,7 +225,7 @@ const refreshButton = (): HTMLButtonElement =>
 const validateInitializeResult = (value: unknown): JsonRecord => {
   const result = asRecord(value);
   if (result === null) {
-    throw new Error("The host returned an incompatible MCP Apps initialization result.");
+    throw new Error("This app is not compatible with the Remap panel.");
   }
   const hostInfo = asRecord(result?.hostInfo);
   const valid =
@@ -239,7 +234,7 @@ const validateInitializeResult = (value: unknown): JsonRecord => {
     asString(hostInfo?.version) !== null &&
     asRecord(result?.hostCapabilities) !== null &&
     asRecord(result?.hostContext) !== null;
-  if (!valid) throw new Error("The host returned an incompatible MCP Apps initialization result.");
+  if (!valid) throw new Error("This app is not compatible with the Remap panel.");
   return result;
 };
 
@@ -259,17 +254,13 @@ const initialize = async (): Promise<void> => {
     bridge.notify("ui/notifications/initialized");
     sizes.start();
     setNotice(
-      hostCanCall
-        ? "Connected. Reading authoritative state…"
-        : "Connected. Invoke a Remap tool to populate this view.",
+      hostCanCall ? "Loading…" : "Connected. Ask your agent to list your Remap mappings.",
       false,
     );
     if (hostCanCall) await refresh();
   } catch (error) {
     const message =
-      error instanceof Error
-        ? error.message
-        : "The host could not complete MCP Apps initialization.";
+      error instanceof Error ? error.message : "The Remap panel could not connect to this app.";
     setNotice(message, true);
   }
 };

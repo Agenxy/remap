@@ -99,7 +99,7 @@ fn parse_config(arguments: Vec<OsString>) -> Result<Option<DaemonConfig>, Diagno
 fn command() -> Command {
     Command::new("remapd")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Runs the authoritative per-user Remap service")
+        .about("Runs the Remap service for this user")
         .long_about(
             "remapd owns the local mapping registry and serializes every mutation.\n\
              Native service managers can provide privileged sockets before the\n\

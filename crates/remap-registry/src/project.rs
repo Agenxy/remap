@@ -180,7 +180,7 @@ fn validate_change_count(changes: &[Change]) -> Result<(), Diagnostic> {
                 "the request contains {} changes; the atomic limit is {MAX_ATOMIC_CHANGE_COUNT}",
                 changes.len()
             ),
-            Some("split the work into smaller revision-checked batches".to_owned()),
+            Some("split the changes into smaller batches".to_owned()),
             false,
         ));
     }

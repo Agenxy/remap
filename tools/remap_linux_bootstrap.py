@@ -200,9 +200,9 @@ def _staged_helper(
         if directory.exists() or directory.is_symlink():
             raise RuntimeError("the random Linux bootstrap directory already exists")
         print(
-            "Bootstrap preflight: staging one root-owned, content-verified helper "
-            + f"under {RUNTIME_ROOT}. It is removed when this command returns; "
-            + "product mutation still requires the separate preview approval."
+            f"Preparing a temporary installer helper under {RUNTIME_ROOT}. "
+            + "It is removed when this command finishes. Nothing is installed "
+            + "until you approve the preview."
         )
         _run(
             (

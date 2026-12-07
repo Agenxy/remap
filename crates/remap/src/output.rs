@@ -99,8 +99,7 @@ fn write_doctor(writer: &mut dyn Write, report: &DoctorReport) -> io::Result<()>
         terminal_text(report.operating_system),
         terminal_text(report.architecture)
     )?;
-    writeln!(writer, "  Validator  ready")?;
-    writeln!(writer, "  Authority  {}", terminal_text(&report.authority))?;
+    writeln!(writer, "  Service    {}", terminal_text(&report.authority))?;
     if let Some(revision) = report.revision {
         writeln!(writer, "  Revision   {revision}")?;
     }
@@ -126,12 +125,7 @@ fn write_doctor(writer: &mut dyn Write, report: &DoctorReport) -> io::Result<()>
         "  Lookup     {}",
         lookup_line(&report.system_lookup, report.dns_turned_off.as_ref())
     )?;
-    writeln!(writer, "  Telemetry  none")?;
     writeln!(writer)?;
-    writeln!(
-        writer,
-        "Doctor itself changed nothing. Telemetry remains absent."
-    )?;
     if let Some(turned_off) = &report.dns_turned_off {
         writeln!(
             writer,
@@ -159,10 +153,7 @@ fn write_doctor(writer: &mut dyn Write, report: &DoctorReport) -> io::Result<()>
         && report.health.forwarding
         && report.health.http
     {
-        writeln!(
-            writer,
-            "Remap's local authority and routing listeners are ready."
-        )
+        writeln!(writer, "Remap is working.")
     } else {
         writeln!(
             writer,
@@ -240,7 +231,7 @@ fn write_authority(writer: &mut dyn Write, result: &CommandResult) -> io::Result
             Ok(())
         }
         CommandResult::Mapping(Some(mapping)) => write_mapping(writer, mapping),
-        CommandResult::Mapping(None) => writeln!(writer, "No exact mapping found."),
+        CommandResult::Mapping(None) => writeln!(writer, "No mapping found."),
         CommandResult::Resolution(resolution) => {
             writeln!(writer, "Resolution at revision {}", resolution.revision)?;
             writeln!(writer)?;
@@ -304,7 +295,7 @@ fn write_authority(writer: &mut dyn Write, result: &CommandResult) -> io::Result
 }
 
 fn write_status(writer: &mut dyn Write, status: &RegistryStatus) -> io::Result<()> {
-    writeln!(writer, "Remap authority at revision {}", status.revision)?;
+    writeln!(writer, "Remap at revision {}", status.revision)?;
     writeln!(writer)?;
     writeln!(writer, "  Mappings   {}", status.mapping_count)?;
     writeln!(writer, "  Active     {}", status.enabled_count)?;

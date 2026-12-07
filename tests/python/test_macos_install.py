@@ -289,8 +289,8 @@ class MacOSInstallOrchestratorTests(unittest.TestCase):
         )
 
         self.assertEqual(approved, token)
-        self.assertIn("exact install preview", output.getvalue())
-        self.assertIn("Approval confirmed", output.getvalue())
+        self.assertIn("approve this install", output.getvalue())
+        self.assertIn("Approved. Applying the changes shown above.", output.getvalue())
 
     def test_interactive_approval_defaults_to_no_on_mismatch_or_eof(self) -> None:
         token = "b" * 64
