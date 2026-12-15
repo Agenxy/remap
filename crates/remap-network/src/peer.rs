@@ -124,7 +124,25 @@ pub struct SupgangResolver {
 
 struct Inner {
     command: PathBuf,
+    source: Box<dyn RecordSource>,
     records: RecordCache,
+}
+
+type AskFuture<'a> = Pin<Box<dyn Future<Output = Result<Vec<u8>, PeerResolveError>> + Send + 'a>>;
+
+/// Where signed records come from: the `supgang` binary, or a test's
+/// stand-in. [`RESOLVE_TIMEOUT`] is applied around it, whichever it is.
+trait RecordSource: Send + Sync {
+    fn ask<'a>(&'a self, peer: &'a str) -> AskFuture<'a>;
+}
+
+/// Runs `supgang --json resolve <peer>`.
+struct SupgangCommand(PathBuf);
+
+impl RecordSource for SupgangCommand {
+    fn ask<'a>(&'a self, peer: &'a str) -> AskFuture<'a> {
+        Box::pin(ask(&self.0, peer))
+    }
 }
 
 impl fmt::Debug for SupgangResolver {
@@ -163,6 +181,7 @@ impl SupgangResolver {
     pub fn at(command: PathBuf) -> Self {
         Self {
             inner: Arc::new(Inner {
+                source: Box::new(SupgangCommand(command.clone())),
                 command,
                 records: RecordCache::default(),
             }),
@@ -223,7 +242,9 @@ impl SupgangResolver {
 impl Inner {
     /// Asks Supgang and remembers the answer when it is a current record.
     async fn fetch(&self, peer: &str) -> Result<Arc<[u8]>, PeerResolveError> {
-        let output = ask(&self.command, peer).await?;
+        let output = tokio::time::timeout(RESOLVE_TIMEOUT, self.source.ask(peer))
+            .await
+            .map_err(|_elapsed| PeerResolveError::Unavailable("timed out".into()))??;
         let unix = unix_now();
         let (_envelope, _node, expires_at) = current_record(&output, unix)?;
         let output: Arc<[u8]> = Arc::from(output);
@@ -271,9 +292,9 @@ async fn ask(command: &Path, peer: &str) -> Result<Vec<u8>, PeerResolveError> {
             .map_err(|error| PeerResolveError::Unavailable(error.kind().to_string()))?;
         Ok::<_, PeerResolveError>((output, status))
     };
-    let (output, status) = tokio::time::timeout(RESOLVE_TIMEOUT, read)
-        .await
-        .map_err(|_elapsed| PeerResolveError::Unavailable("timed out".into()))??;
+    // Bounded by the caller's RESOLVE_TIMEOUT; dropping this future kills
+    // the child.
+    let (output, status) = read.await?;
     if output.len() > MAX_RESOLVE_OUTPUT {
         return Err(PeerResolveError::Malformed(
             "the answer was too large".into(),
@@ -617,7 +638,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use super::{PeerResolveError, PeerResolver, SupgangResolver, unix_now};
+    use super::{
+        AskFuture, PeerResolveError, PeerResolver, RecordSource, SupgangResolver, unix_now,
+    };
 
     const NODE: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
 
@@ -670,14 +693,23 @@ mod tests {
         );
     }
 
-    /// `yes` stands in for a Supgang that never finishes answering: it fills
-    /// the output bound and then never exits, so `ask` runs out its
-    /// `RESOLVE_TIMEOUT` exactly as a stalled Supgang does.
-    const HANGING_SUPGANG: &str = "/usr/bin/yes";
+    /// A Supgang that never answers, so a lookup runs out its
+    /// `RESOLVE_TIMEOUT` exactly as a stalled one does.
+    struct HangingSupgang;
+
+    impl RecordSource for HangingSupgang {
+        fn ask<'a>(&'a self, _peer: &'a str) -> AskFuture<'a> {
+            Box::pin(std::future::pending())
+        }
+    }
 
     #[tokio::test]
     async fn a_hanging_supgang_neither_delays_a_signed_record_nor_revives_an_expired_one() {
-        let resolver = SupgangResolver::at(PathBuf::from(HANGING_SUPGANG));
+        let mut resolver = SupgangResolver::at(PathBuf::from("/nonexistent/supgang"));
+        let Some(inner) = Arc::get_mut(&mut resolver.inner) else {
+            return;
+        };
+        inner.source = Box::new(HangingSupgang);
         let unix = unix_now();
         let Some(read_at) = Instant::now().checked_sub(Duration::from_secs(301)) else {
             return;
