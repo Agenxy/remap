@@ -7,8 +7,10 @@ import Testing
 func resolverReadinessRequiresConsecutiveExactSystemObservations() async throws {
     let observations = Mutex([true, false, true, true])
     let count = Mutex(0)
+    // The deadline is not under test here, and a shared CI runner can
+    // deschedule this task for longer than any short one.
     let verifier = MacOSResolverReadinessVerifier(
-        timeout: .seconds(10),
+        timeout: .seconds(600),
         retryDelay: .milliseconds(1),
         requiredConsecutiveObservations: 2
     )
@@ -32,4 +34,21 @@ func resolverReadinessRejectsListenerHealthWithoutSystemDNS() async {
     await #expect(throws: InstallError.self) {
         try await verifier.wait { false }
     }
+}
+
+@Test
+func aStalledSleepIsFollowedByAnObservationBeforeTheDeadlineIsJudged() async throws {
+    let count = Mutex(0)
+    let verifier = MacOSResolverReadinessVerifier(
+        timeout: .milliseconds(20),
+        retryDelay: .milliseconds(60),
+        requiredConsecutiveObservations: 2
+    )
+
+    try await verifier.wait {
+        count.withLock { $0 += 1 }
+        return true
+    }
+
+    #expect(count.withLock { $0 } == 2)
 }
