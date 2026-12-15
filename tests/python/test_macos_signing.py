@@ -446,11 +446,15 @@ class PendingTrustTests(unittest.TestCase):
                 "tools.remap_macos_signing.record_pending_trust", return_value=True
             ),
             mock.patch("tools.remap_macos_signing.create_identity") as create,
+            mock.patch("tools.remap_macos_key_names.name_identity_key") as name,
         ):
             resumed = remap_macos_signing.ensure_local_codesigning_identity()
 
         self.assertEqual(resumed, identity)
         create.assert_not_called()
+        name.assert_called_once_with(
+            identity, headless=remap_macos_signing.headless_trust()
+        )
 
 
 def _creation_arguments() -> str:

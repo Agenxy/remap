@@ -20,6 +20,12 @@ platform claims separate.
   or a test does, no longer fails when the UDP port the system picks is
   already held for TCP; it picks another, at most 32 times. An explicit port
   is still bound exactly once.
+- On macOS, every Remap signing key in your login keychain is named after its
+  identity in Keychain Access and in every dialog that asks to use it. Keys
+  imported by older builds were called "stdin" in those dialogs. The build now
+  renames such a key the next time it signs with it. macOS asks once for your
+  login keychain password, and a key that is already named is left alone.
+  `make name-signing-keys` renames them all at once (ADR-0043).
 
 ## 0.2.1 - 2026-11-28
 

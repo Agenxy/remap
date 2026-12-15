@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from tools import remap_macos_installer_signing as local_signing
+from tools import remap_macos_key_names as key_names
 from tools import remap_macos_signing as codesigning
 from tools.remap_macos_signing import login_keychain
 
@@ -70,6 +71,8 @@ def ensure_release_installer_identity(root: Path) -> ReleaseInstallerSigningIden
         raise RuntimeError(
             "the Remap release Installer identity does not match its pinned certificate"
         )
+    # The pinned key is kept for good, so it is renamed in place, never replaced.
+    _ = key_names.name_identity_key(identity, headless=codesigning.headless_trust())
     return identity
 
 

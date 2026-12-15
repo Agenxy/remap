@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools import remap_macos_key_names as key_names
+
 IDENTITY_NAME = "Remap Build Signing"
 CERTIFICATE_LIFETIME_DAYS = 3_650
 MAXIMUM_COMMAND_OUTPUT_BYTES = 1_048_576
@@ -108,7 +110,16 @@ def require_one_visible_identity() -> None:
 
 
 def ensure_local_codesigning_identity() -> LocalCodeSigningIdentity:
-    """Return Remap's durable identity, creating it once when absent."""
+    """Return Remap's durable identity, creating it once when absent.
+
+    Its private key is then named after it, which changes nothing when it already is.
+    """
+    identity = _ensure_local_codesigning_identity()
+    _ = key_names.name_identity_key(identity, headless=headless_trust())
+    return identity
+
+
+def _ensure_local_codesigning_identity() -> LocalCodeSigningIdentity:
     # Before anything else, and before creating a second one: an ambiguous name is an
     # invalid configuration, and refusing it here is what stops this tool producing it.
     require_one_visible_identity()

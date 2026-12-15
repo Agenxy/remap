@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from tools.remap_app import COPYRIGHT
+from tools.remap_macos_key_names import HELPER_IDENTIFIER, HELPER_PRODUCT
 from tools.remap_macos_portable_package import PRODUCT_IDENTIFIERS
 from tools.remap_package import verify_native_plist_versions
 from tools.remap_tasks import PRODUCT_VERSION
@@ -25,6 +26,9 @@ EXECUTABLE_TARGET = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 EMBEDDED_PLIST = re.compile(r'embeddedInfoPlist\("([A-Za-z]+)"\)')
+# A build tool that no package carries: the build runs it from where SwiftPM put it.
+BUILD_TOOL_IDENTIFIERS = {HELPER_PRODUCT: HELPER_IDENTIFIER}
+IDENTIFIERS = {**PRODUCT_IDENTIFIERS, **BUILD_TOOL_IDENTIFIERS}
 RUST_PRODUCTS = {"remap": "crates/remap/build.rs", "remapd": "crates/remapd/build.rs"}
 RUST_CONSTANT = re.compile(
     r'^const (IDENTIFIER|NAME|COPYRIGHT): &str = "([^"]+)";$', re.MULTILINE
@@ -69,14 +73,12 @@ class MacOSProductIdentityTests(unittest.TestCase):
         helpers = _swift_helpers()
         self.assertEqual(
             set(helpers) | set(RUST_PRODUCTS),
-            set(PRODUCT_IDENTIFIERS),
+            set(IDENTIFIERS),
         )
         for product, target in helpers.items():
             with self.subTest(product=product):
                 document = _swift_plist(target)
-                self.assertEqual(
-                    document["CFBundleIdentifier"], PRODUCT_IDENTIFIERS[product]
-                )
+                self.assertEqual(document["CFBundleIdentifier"], IDENTIFIERS[product])
                 name = document["CFBundleName"]
                 self.assertIsInstance(name, str)
                 self.assertTrue(str(name).startswith("Remap "))

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from tools import remap_macos_key_names as key_names
 from tools import remap_macos_signing as codesigning
 from tools.remap_macos_signing import login_keychain
 
@@ -52,7 +53,16 @@ class LocalInstallerSigningIdentity:
 
 
 def ensure_local_installer_identity() -> LocalInstallerSigningIdentity:
-    """Return Remap's installer identity, creating it once when absent."""
+    """Return Remap's installer identity, creating it once when absent.
+
+    Its private key is then named after it, which changes nothing when it already is.
+    """
+    identity = _ensure_local_installer_identity()
+    _ = key_names.name_identity_key(identity, headless=codesigning.headless_trust())
+    return identity
+
+
+def _ensure_local_installer_identity() -> LocalInstallerSigningIdentity:
     keychain = login_keychain()
     existing = resolve_identity(keychain)
     if existing is not None:

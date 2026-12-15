@@ -7,7 +7,7 @@ NATIVE_TASK = MISE_AUTO_INSTALL=0 \
 MISE_VERSION := 2026.10.23
 export PREFIX REMAP_INSTALL_ROOT REMAP_LINUX_LINK REMAP_REHEARSAL_ROOT REMAP_REHEARSAL_URL REMAP_REHEARSAL_SE_KEY
 
-.PHONY: help setup setup-install _require-mise format check release-check test quality dependencies docs package-macos rehearsal-key rehearsal-publish release-evidence release-evidence-verify install install-cli install-system install-check install-package-macos recover run-macos verify-macos update uninstall uninstall-cli uninstall-system
+.PHONY: help setup setup-install _require-mise format check release-check test quality dependencies docs name-signing-keys package-macos rehearsal-key rehearsal-publish release-evidence release-evidence-verify install install-cli install-system install-check install-package-macos recover run-macos verify-macos update uninstall uninstall-cli uninstall-system
 
 help:
 	@printf '%s\n' \
@@ -24,6 +24,7 @@ help:
 		'  make docs          Build warning-free API documentation' \
 		'  make package-macos Build the target-Mac-self-signed installer (release key required)' \
 		'  make install-package-macos Verify, root-pin, and install REMAP_MACOS_PACKAGE' \
+		'  make name-signing-keys     Name each Remap signing key after its identity' \
 		'  make rehearsal-publish     Build a rehearsal and publish it to REMAP_REHEARSAL_ROOT' \
 		'  make rehearsal-key         Create the rehearsal Enclave key and write its pin, once' \
 		'  make release-evidence        Build crates and create unsigned local evidence' \
@@ -93,6 +94,9 @@ dependencies: _require-mise
 
 docs: _require-mise
 	@$(TASK) docs
+
+name-signing-keys: _require-mise
+	@$(TASK) name-signing-keys
 
 package-macos: _require-mise
 	@$(TASK) package-macos
