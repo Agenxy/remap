@@ -13,6 +13,7 @@ mod machine_carry;
 mod machine_idle;
 mod machine_listen;
 mod peer;
+mod peer_cache;
 mod proxy;
 mod reachability;
 mod resolver;
