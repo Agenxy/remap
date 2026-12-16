@@ -42,21 +42,36 @@ as valid for hours was already in hand.
 3. **Stale is served while one refresh runs.** A request that finds a stale
    record is answered from it at once, and a single background refresh of
    that peer starts. A request never waits on Supgang for a peer whose
-   signed record is still valid.
+   signed record is still valid, except to ask about a service that record
+   does not list (6).
 4. **A refresh keeps or drops the record by what Supgang said.** If Supgang
    was slow, could not be run, or exited without an envelope
    (`Unavailable`), the stale record is kept: nothing contradicted it. If
    Supgang refused the peer, or answered with something that is not a
    current record, the record is dropped, and the next request waits for a
-   fresh answer.
-5. **One lookup per peer at a time.** A peer with no usable record is looked
-   up behind a per-peer gate. Concurrent requests for it wait on that one
-   lookup rather than each starting `supgang`. At most one background
-   refresh runs per peer.
+   fresh answer. The same rule applies to every lookup of Supgang: the
+   background refresh, the first lookup of a peer, and the lookup in (6).
+5. **Newer answers win.** Each lookup takes a ticket from a counter when it
+   starts. An answer, a record or a drop, is applied only if no lookup of
+   the same peer that started later has already been applied. A slow lookup
+   that comes back with a record after a later one heard Supgang refuse the
+   peer is discarded, so a revoked peer is not cached again. An answer more
+   than twice `RESOLVE_TIMEOUT` after its ticket was taken is discarded too,
+   which lets the per-peer marker of a dropped record be pruned after that
+   time.
 6. **A service missing from a remembered record is asked about again.** A
    record that lists no service by the requested name is refetched once
    before `NoService` is returned, so a newly advertised service is seen at
-   once.
+   once. A record read less than a second ago is not refetched.
+7. **One blocking lookup per peer at a time, per resolver.** A peer with no
+   usable record is looked up behind a per-peer gate. Concurrent requests
+   for it wait on that one lookup rather than each starting `supgang`. If
+   that lookup finds Supgang unavailable, the peer answers `Unavailable` at
+   once for the next 2 s (`UNAVAILABLE_FOR`), so the requests that were
+   waiting fail together instead of each waiting out another
+   `RESOLVE_TIMEOUT`. This never hides a usable record. At most one
+   background refresh runs per peer, and its claim is released however its
+   task ends.
 
 ## Consequences
 
@@ -64,30 +79,56 @@ as valid for hours was already in hand.
   `E_GATEWAY_PEER_UNAVAILABLE`, for as long as the peer's record is signed
   as valid. Supgang's own fix, answering `resolve` from a snapshot outside
   its main loop, makes the first lookup fast too.
-- **Trust is unchanged.** Every destination still comes from a record Supgang
-  signed and that has not expired. The TLS client still accepts only the key
-  that record pins (ADR-0016). Serving a stale record can mean dialling an
-  address the peer has since left, or a key it has since rotated:
+- **Revocation is seen later for plaintext-in-tunnel peers.** Every
+  destination still comes from a record Supgang signed and that has not
+  expired, and the TLS client still accepts only the key that record pins
+  (ADR-0016). But a peer used through `supgang+http` was looked up on every
+  request before this change; now its revocation is seen within
+  `PEER_CACHE_LIMIT` (five minutes) when Supgang answers, and only at the
+  record's own signed expiry while Supgang is unavailable. A TLS peer
+  service was already reused for up to five minutes; it now has the same
+  bounds.
+- Serving a stale record can mean dialling an address the peer has since
+  left, or a key it has since rotated:
   - A moved peer fails to connect.
   - A rotated key fails the pin check.
   Either way the request fails closed with the existing upstream errors, and
   the refresh that was started picks up the new record.
-- At most one `supgang resolve` runs per peer at a time, whatever the
-  request rate. Before this change, a page with many assets started one per
-  asset.
-- The per-peer bookkeeping grows with the number of distinct peers a
-  mapping names, which is bounded by the registry.
+- Lookups are coalesced per resolver, not per machine. Within one resolver,
+  at most one blocking lookup and one background refresh run per peer; the
+  lookup in (6) is not gated and may run beside a refresh. The gateway
+  builds one resolver when Supgang is present at start, but builds one per
+  connection when it was not, and the machine stream carrier
+  (`machine_carry.rs`) builds one per use when it discovers Supgang or is
+  given its path. Those resolvers share neither records nor gates. Before
+  this change, a page with many assets started one lookup per asset.
+- The per-peer bookkeeping does not grow without bound, even though
+  request Host labels under ADR-0032 templates can name arbitrary peers. A
+  gate exists only while a lookup holds or waits on it. A peer's marker of a
+  dropped record or of a recent unavailability is pruned once it no longer
+  matters, at most `2 × RESOLVE_TIMEOUT` later. Records are kept only for
+  peers Supgang has signed a record for.
 
 ## Tests
 
 - `peer_cache::tests`:
   - fresh, then stale, then gone;
   - an expired record is dropped whatever the monotonic clock says;
-  - only one refresh per peer;
-  - one gate per peer.
-- `peer::tests`:
-  - with a resolver command that never finishes, a stale but signed record is
-    served in under a second and survives the failed refresh, while an
+  - an older lookup cannot overwrite a newer answer, record or drop;
+  - an unavailability answers for a moment and never shadows a record;
+  - spent bookkeeping is pruned;
+  - only one refresh per peer, released even when its task panics;
+  - one lookup per peer at a time, and the gate goes with its last holder.
+- `peer::tests`, on a paused clock with stand-ins for Supgang:
+  - with a Supgang that never answers, a stale but signed record is served
+    at once and is still served after the refresh times out, while an
     expired record waits out `RESOLVE_TIMEOUT` and fails `Unavailable`;
-  - a fresh record answers node lookups without running Supgang;
+  - eight concurrent requests for a peer with no record all fail within one
+    `RESOLVE_TIMEOUT`, and no gate stays behind;
+  - a refresh answered with a refusal, an expired record, an unknown schema
+    or a malformed answer drops the record; one that cannot reach Supgang
+    keeps it;
+  - a missing service asked about again and refused drops the record, and
+    one in a record read just now is not asked about again;
+  - a fresh record answers node lookups without asking Supgang;
   - an unknown peer reports why it failed.
