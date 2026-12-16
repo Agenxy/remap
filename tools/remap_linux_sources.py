@@ -19,7 +19,7 @@ from tools.remap_linux_bootstrap import (
 )
 
 SOURCE_MANIFEST_DOMAIN = b"remap.linux-source-manifest/v1\0"
-EXPECTED_SOURCE_COUNT = 30
+EXPECTED_SOURCE_COUNT = 32
 
 
 class DigestWriter(Protocol):
@@ -87,7 +87,9 @@ def pin_source_manifest(
     """Open, validate, digest, and hold every exact generation source."""
     specs = _source_specs(cli, daemon, helper, assets, manpage_names)
     if len(specs) != EXPECTED_SOURCE_COUNT:
-        raise RuntimeError("the Linux source manifest does not contain 30 artifacts")
+        raise RuntimeError(
+            f"the Linux source manifest does not contain {EXPECTED_SOURCE_COUNT} artifacts"
+        )
     opened: list[PinnedSource] = []
     try:
         for spec in specs:
