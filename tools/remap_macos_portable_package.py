@@ -355,7 +355,7 @@ def _build_products(
     manpages = products / "manpages"
     _run((str(cli), "manpages", str(manpages)), root=root)
     if sorted(path.name for path in manpages.glob("*.1")) != sorted(MANPAGE_NAMES):
-        raise RuntimeError("the portable CLI did not produce its exact 22-page manual")
+        raise RuntimeError("the portable CLI did not produce its exact 24-page manual")
     for shell in ("bash", "fish", "zsh"):
         result = subprocess.run(
             (str(cli), "completions", shell),

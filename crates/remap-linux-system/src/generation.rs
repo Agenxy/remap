@@ -23,9 +23,10 @@ const DATA_DIRECTORY: &str = "/var/lib/remap";
 const REMAPD_UNIT: &str = "remapd.service";
 const RESOLVER_UNIT: &str = "remap-resolver.service";
 const SOURCE_MANIFEST_DOMAIN: &[u8] = b"remap.linux-source-manifest/v1\0";
-const MANPAGES: [&str; 22] = [
+const MANPAGES: [&str; 24] = [
     "remap-apply.1",
     "remap-completions.1",
+    "remap-console.1",
     "remap-daemon.1",
     "remap-disable.1",
     "remap-doctor.1",
@@ -45,6 +46,7 @@ const MANPAGES: [&str; 22] = [
     "remap-system-uninstall.1",
     "remap-system.1",
     "remap-validate.1",
+    "remap-web.1",
     "remap.1",
 ];
 const PRODUCT_DOCUMENT_DIRECTORY: &str = "/usr/share/doc/remap";
