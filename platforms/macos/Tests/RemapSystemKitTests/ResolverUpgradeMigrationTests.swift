@@ -121,9 +121,9 @@ func statusDoesNotPromiseAReclaimWhileAnotherResolverWinsOverRemaps() throws {
     #expect(try asleep.configurator.hold(record: asleepRecord) == .following)
 }
 
-// A VPN holds the resolver while Wi-Fi's DNS is emptied: Remap puts its own
-// configuration back once, never passes through the owner's servers, and
-// then waits for the VPN without writing again.
+/// A VPN holds the resolver while Wi-Fi's DNS is emptied: Remap puts its own
+/// configuration back once, never passes through the owner's servers, and
+/// then waits for the VPN without writing again.
 @Test
 func anEmptiedServiceUnderAVPNIsReinstalledOnceAndThenWaitedOut() async throws {
     let mac = try ActivatedMac(priorServers: ["1.1.1.1"])
