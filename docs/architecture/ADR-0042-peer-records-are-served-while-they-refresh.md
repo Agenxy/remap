@@ -51,14 +51,22 @@ as valid for hours was already in hand.
    current record, the record is dropped, and the next request waits for a
    fresh answer. The same rule applies to every lookup of Supgang: the
    background refresh, the first lookup of a peer, and the lookup in (6).
-5. **Newer answers win.** Each lookup takes a ticket from a counter when it
-   starts. An answer, a record or a drop, is applied only if no lookup of
-   the same peer that started later has already been applied. A slow lookup
-   that comes back with a record after a later one heard Supgang refuse the
-   peer is discarded, so a revoked peer is not cached again. An answer more
-   than twice `RESOLVE_TIMEOUT` after its ticket was taken is discarded too,
-   which lets the per-peer marker of a dropped record be pruned after that
-   time.
+5. **Newer answers win, and refusals win over overlapping records.** Each
+   lookup takes a ticket from a counter when it starts. A record is applied
+   only if no lookup of the same peer that started later has already been
+   applied. A slow lookup that comes back with a record after a later one
+   heard Supgang refuse the peer is discarded, so a revoked peer is not
+   cached again. A refusal, or any answer that is not a current record,
+   always drops the record, even one from a lookup that started later but
+   overlapped it: briefly asking Supgang again is better than serving, for
+   up to five minutes, a peer it has just refused. A lookup whose record was
+   discarded answers with what superseded it: the newer record, or the
+   refusal that applied. An "unavailable" from a lookup that started before
+   one already applied changes nothing. A record that comes back more than
+   twice `RESOLVE_TIMEOUT` after its ticket was taken is not used, and its
+   lookup says it came too late; this lets the per-peer marker of a dropped
+   record be pruned after that time. Neither a superseded nor a late answer
+   counts as Supgang being unavailable, so neither opens the window in (7).
 6. **A service missing from a remembered record is asked about again.** A
    record that lists no service by the requested name is refetched once
    before `NoService` is returned, so a newly advertised service is seen at
@@ -114,7 +122,10 @@ as valid for hours was already in hand.
 - `peer_cache::tests`:
   - fresh, then stale, then gone;
   - an expired record is dropped whatever the monotonic clock says;
-  - an older lookup cannot overwrite a newer answer, record or drop;
+  - an older record cannot override a newer record or refusal;
+  - a refusal wins over a record from an overlapping lookup;
+  - an answer too old to order is dropped as too late;
+  - an older unavailability does not replace a newer refusal;
   - an unavailability answers for a moment and never shadows a record;
   - spent bookkeeping is pruned;
   - only one refresh per peer, released even when its task panics;
@@ -130,5 +141,9 @@ as valid for hours was already in hand.
     keeps it;
   - a missing service asked about again and refused drops the record, and
     one in a record read just now is not asked about again;
+  - a slow record overtaken by a refusal answers with the refusal, and one
+    overtaken by a record answers with that record; neither opens the
+    unavailable window;
+  - an answer too late to order says so and does not block retries;
   - a fresh record answers node lookups without asking Supgang;
   - an unknown peer reports why it failed.

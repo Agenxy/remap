@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
-use crate::peer_cache::{Lookup, RecordCache, Ticket};
+use crate::peer_cache::{Lookup, Newer, RecordCache, Remembered, Ticket};
 
 /// The longest a resolved peer is remembered, however long its record lasts.
 pub const PEER_CACHE_LIMIT: Duration = Duration::from_secs(300);
@@ -285,41 +285,55 @@ impl Inner {
     /// drops the record. Every lookup of Supgang goes through here.
     async fn fetch_or_forget(&self, peer: &str) -> Result<Arc<[u8]>, PeerResolveError> {
         let ticket = self.records.ticket(self.clock.now());
-        match self.fetch(peer, ticket).await {
-            Ok(output) => Ok(output),
+        match self.fetch(peer).await {
+            Ok((output, expires_at, unix)) => self.remember(peer, ticket, output, expires_at, unix),
             Err(PeerResolveError::Unavailable(detail)) => {
                 self.records
-                    .mark_unavailable(peer, &detail, self.clock.now());
+                    .mark_unavailable(peer, ticket, &detail, self.clock.now());
                 Err(PeerResolveError::Unavailable(detail))
             }
             Err(error) => {
-                self.records.forget(peer, ticket, self.clock.now());
+                self.records
+                    .forget(peer, ticket, error.clone(), self.clock.now());
                 Err(error)
             }
         }
     }
 
-    /// Asks Supgang and remembers the answer when it is a current record.
-    /// An answer older than one already applied is not remembered, and the
-    /// newer state is returned instead.
-    async fn fetch(&self, peer: &str, ticket: Ticket) -> Result<Arc<[u8]>, PeerResolveError> {
+    /// Asks Supgang for a current record: its bytes, its expiry, and the
+    /// UNIX time it was checked against.
+    async fn fetch(&self, peer: &str) -> Result<(Arc<[u8]>, u64, u64), PeerResolveError> {
         let output = tokio::time::timeout(RESOLVE_TIMEOUT, self.source.ask(peer))
             .await
             .map_err(|_elapsed| PeerResolveError::Unavailable("timed out".into()))??;
         let unix = self.clock.unix();
         let (_envelope, _node, expires_at) = current_record(&output, unix)?;
-        let output: Arc<[u8]> = Arc::from(output);
+        Ok((Arc::from(output), expires_at, unix))
+    }
+
+    /// Remembers a current record. When a lookup that started later got
+    /// there first, its outcome is the answer: its record, or the refusal
+    /// it heard. Neither case, nor an answer too late to order, says that
+    /// Supgang is unavailable, so none opens the unavailable window.
+    fn remember(
+        &self,
+        peer: &str,
+        ticket: Ticket,
+        output: Arc<[u8]>,
+        expires_at: u64,
+        unix: u64,
+    ) -> Result<Arc<[u8]>, PeerResolveError> {
         let now = self.clock.now();
-        if self
+        match self
             .records
             .remember_at(peer, ticket, Arc::clone(&output), expires_at, now, unix)
         {
-            return Ok(output);
-        }
-        match self.records.lookup_at(peer, now, unix) {
-            Lookup::Fresh(newer) | Lookup::Stale(newer) => Ok(newer),
-            Lookup::Unavailable(_) | Lookup::Missing => Err(PeerResolveError::Unavailable(
-                "a newer answer from Supgang superseded this one".into(),
+            Remembered::Applied => Ok(output),
+            Remembered::Superseded(Newer::Record(newer)) => Ok(newer),
+            Remembered::Superseded(Newer::Refused(refusal)) => Err(refusal),
+            Remembered::Superseded(Newer::Expired) => Err(PeerResolveError::Expired),
+            Remembered::TooOld => Err(PeerResolveError::Unavailable(
+                "Supgang answered too late for the answer to be used".into(),
             )),
         }
     }

@@ -11,7 +11,7 @@ use super::{
     AskFuture, PEER_CACHE_LIMIT, PeerResolveError, PeerResolver, RESOLVE_TIMEOUT, RecordSource,
     SupgangResolver,
 };
-use crate::peer_cache::Lookup;
+use crate::peer_cache::{Lookup, Remembered};
 
 const NODE: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
 const PAST_FRESH: Duration = Duration::from_secs(PEER_CACHE_LIMIT.as_secs() + 1);
@@ -49,7 +49,11 @@ fn remember(resolver: &SupgangResolver, peer: &str, signed_for: u64) {
         now,
         unix,
     );
-    assert!(stored, "the test's record was not remembered");
+    assert_eq!(
+        stored,
+        Remembered::Applied,
+        "the test's record was not remembered"
+    );
 }
 
 /// A resolver with `source`, holding a stale record for `pro` that is
@@ -72,15 +76,27 @@ impl RecordSource for HangingSupgang {
     }
 }
 
-/// A Supgang that gives a scripted answer per lookup, and counts them.
+type Answer = Result<Vec<u8>, PeerResolveError>;
+
+/// A Supgang that gives a scripted answer per lookup, each after its own
+/// delay, and counts them.
 #[derive(Default)]
 struct Scripted {
-    answers: Mutex<VecDeque<Result<Vec<u8>, PeerResolveError>>>,
+    answers: Mutex<VecDeque<(Duration, Answer)>>,
     asks: AtomicUsize,
 }
 
 impl Scripted {
-    fn answering(answers: Vec<Result<Vec<u8>, PeerResolveError>>) -> Arc<Self> {
+    fn answering(answers: Vec<Answer>) -> Arc<Self> {
+        Self::answering_after(
+            answers
+                .into_iter()
+                .map(|answer| (Duration::ZERO, answer))
+                .collect(),
+        )
+    }
+
+    fn answering_after(answers: Vec<(Duration, Answer)>) -> Arc<Self> {
         Arc::new(Self {
             answers: Mutex::new(answers.into()),
             asks: AtomicUsize::new(0),
@@ -95,13 +111,19 @@ impl Scripted {
 impl RecordSource for Arc<Scripted> {
     fn ask<'a>(&'a self, _peer: &'a str) -> AskFuture<'a> {
         self.asks.fetch_add(1, Ordering::Relaxed);
-        let answer = self
+        let (delay, answer) = self
             .answers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pop_front()
-            .unwrap_or_else(|| Err(PeerResolveError::Unavailable("nothing scripted".into())));
-        Box::pin(async move { answer })
+            .unwrap_or_else(|| {
+                let nothing = PeerResolveError::Unavailable("nothing scripted".into());
+                (Duration::ZERO, Err(nothing))
+            });
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            answer
+        })
     }
 }
 
@@ -290,4 +312,82 @@ async fn a_peer_with_no_record_waits_for_supgang_and_says_why_it_failed() {
         resolver.resolve_node("-pro").await,
         Err(PeerResolveError::Malformed(_))
     ));
+}
+
+/// Runs a slow lookup of `pro`, given the first scripted answer, and while
+/// it waits a quick one, given the second. Returns the slow lookup's result.
+async fn slow_lookup_overtaken_by(
+    resolver: &Arc<SupgangResolver>,
+) -> Result<Arc<[u8]>, PeerResolveError> {
+    let slow = {
+        let resolver = Arc::clone(resolver);
+        tokio::spawn(async move { resolver.inner.fetch_or_forget("pro").await })
+    };
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let _quick = resolver.inner.fetch_or_forget("pro").await;
+    slow.await.unwrap_or_else(|_| {
+        Err(PeerResolveError::Unavailable(
+            "the slow lookup failed".into(),
+        ))
+    })
+}
+
+fn resolver_answering_after(answers: Vec<(Duration, Answer)>) -> Arc<SupgangResolver> {
+    Arc::new(SupgangResolver::from_source(
+        PathBuf::from("/nonexistent/supgang"),
+        Box::new(Scripted::answering_after(answers)),
+    ))
+}
+
+// A slow record overtaken by a refusal gives its caller that refusal, and
+// says nothing about Supgang being unavailable: the next request asks.
+#[tokio::test(start_paused = true)]
+async fn a_record_overtaken_by_a_refusal_answers_with_the_refusal() {
+    let expires_at = super::unix_now() + 3_600;
+    let resolver = resolver_answering_after(vec![
+        (Duration::from_secs(3), Ok(record(expires_at))),
+        (Duration::ZERO, Ok(refusal())),
+    ]);
+    assert!(matches!(
+        slow_lookup_overtaken_by(&resolver).await,
+        Err(PeerResolveError::Refused(_))
+    ));
+    assert_eq!(
+        resolver.lookup("pro"),
+        Lookup::Missing,
+        "a superseded answer opened the unavailable window"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_record_overtaken_by_a_record_answers_with_the_newer_one() {
+    let unix = super::unix_now();
+    let newer = record(unix + 7_200);
+    let resolver = resolver_answering_after(vec![
+        (Duration::from_secs(3), Ok(record(unix + 3_600))),
+        (Duration::ZERO, Ok(newer.clone())),
+    ]);
+    let answer = slow_lookup_overtaken_by(&resolver).await;
+    assert_eq!(answer.as_deref(), Ok(&newer[..]));
+    assert!(matches!(resolver.lookup("pro"), Lookup::Fresh(output) if *output == newer[..]));
+}
+
+// An answer that comes back too long after its lookup started is not used,
+// says so, and does not claim that Supgang is unavailable.
+#[tokio::test(start_paused = true)]
+async fn an_answer_too_late_to_order_says_so_and_does_not_block_retries() {
+    let expires_at = super::unix_now() + 3_600;
+    let resolver = resolver_answering_after(vec![(Duration::from_secs(1), Ok(record(expires_at)))]);
+    let slow = {
+        let resolver = Arc::clone(&resolver);
+        tokio::spawn(async move { resolver.inner.fetch_or_forget("pro").await })
+    };
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    resolver.inner.clock.advance(Duration::from_secs(60));
+    let answer = slow.await;
+    assert!(
+        matches!(&answer, Ok(Err(PeerResolveError::Unavailable(detail))) if detail.contains("too late")),
+        "{answer:?}"
+    );
+    assert_eq!(resolver.lookup("pro"), Lookup::Missing);
 }

@@ -2,23 +2,25 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{Lookup, RecordCache, UNAVAILABLE_FOR};
+use super::{Lookup, Newer, RecordCache, Remembered, Ticket, UNAVAILABLE_FOR};
+use crate::peer::PeerResolveError;
 
 const SIGNED_UNTIL: u64 = 1_789_321_427;
 const READ_AT: u64 = 1_789_300_000;
+
+fn revoked() -> PeerResolveError {
+    PeerResolveError::Refused("the peer was revoked".into())
+}
+
+fn remember(cache: &RecordCache, ticket: Ticket, output: &[u8], now: Instant) -> Remembered {
+    cache.remember_at("pro", ticket, Arc::from(output), SIGNED_UNTIL, now, READ_AT)
+}
 
 fn cache_with_record(now: Instant) -> (RecordCache, Arc<[u8]>) {
     let cache = RecordCache::default();
     let output: Arc<[u8]> = Arc::from(&b"record"[..]);
     let ticket = cache.ticket(now);
-    assert!(cache.remember_at(
-        "pro",
-        ticket,
-        Arc::clone(&output),
-        SIGNED_UNTIL,
-        now,
-        READ_AT
-    ));
+    assert_eq!(remember(&cache, ticket, &output, now), Remembered::Applied);
     (cache, output)
 }
 
@@ -53,7 +55,7 @@ fn a_record_that_expires_soon_is_fresh_only_until_then() {
     let now = Instant::now();
     let cache = RecordCache::default();
     let ticket = cache.ticket(now);
-    cache.remember_at(
+    let remembered = cache.remember_at(
         "pro",
         ticket,
         Arc::from(&b"r"[..]),
@@ -61,6 +63,7 @@ fn a_record_that_expires_soon_is_fresh_only_until_then() {
         now,
         READ_AT,
     );
+    assert_eq!(remembered, Remembered::Applied);
     assert!(matches!(
         cache.lookup_at("pro", now + Duration::from_secs(31), READ_AT + 10),
         Lookup::Stale(_)
@@ -71,68 +74,90 @@ fn a_record_that_expires_soon_is_fresh_only_until_then() {
 fn a_forgotten_record_is_missing() {
     let now = Instant::now();
     let (cache, _output) = cache_with_record(now);
-    assert!(cache.forget("pro", cache.ticket(now), now));
+    cache.forget("pro", cache.ticket(now), revoked(), now);
     assert_eq!(cache.lookup_at("pro", now, READ_AT), Lookup::Missing);
 }
 
 // Lookup A starts, then lookup B. B hears the peer refused and drops the
 // record; A, slow, then comes back with the old record. A started first,
-// so its answer is older than B's and must not bring the peer back.
+// so its answer is older than B's: it must not bring the peer back, and
+// A's caller is given the refusal that applied.
 #[test]
-fn an_older_lookup_cannot_overwrite_a_newer_answer() {
+fn an_older_record_does_not_override_a_newer_refusal() {
     let now = Instant::now();
     let (cache, _output) = cache_with_record(now);
     let older = cache.ticket(now);
     let newer = cache.ticket(now);
-    assert!(cache.forget("pro", newer, now));
+    cache.forget("pro", newer, revoked(), now);
     let late = now + Duration::from_secs(4);
-    assert!(
-        !cache.remember_at(
-            "pro",
-            older,
-            Arc::from(&b"old"[..]),
-            SIGNED_UNTIL,
-            late,
-            READ_AT + 4
-        ),
+    assert_eq!(
+        remember(&cache, older, b"old", late),
+        Remembered::Superseded(Newer::Refused(revoked())),
         "an older lookup's record was applied over a newer refusal"
     );
-    assert_eq!(cache.lookup_at("pro", late, READ_AT + 4), Lookup::Missing);
+    assert_eq!(cache.lookup_at("pro", late, READ_AT), Lookup::Missing);
+}
 
-    let fresher: Arc<[u8]> = Arc::from(&b"new"[..]);
-    let newest = cache.ticket(late);
-    assert!(cache.remember_at(
-        "pro",
-        newest,
-        Arc::clone(&fresher),
-        SIGNED_UNTIL,
-        late,
-        READ_AT + 4
-    ));
-    assert!(
-        !cache.forget("pro", older, late),
-        "an older lookup's refusal dropped a newer record"
+#[test]
+fn an_older_record_gives_way_to_a_newer_record() {
+    let now = Instant::now();
+    let cache = RecordCache::default();
+    let older = cache.ticket(now);
+    let newer = cache.ticket(now);
+    assert_eq!(remember(&cache, newer, b"new", now), Remembered::Applied);
+    assert_eq!(
+        remember(&cache, older, b"old", now),
+        Remembered::Superseded(Newer::Record(Arc::from(&b"new"[..])))
     );
     assert_eq!(
-        cache.lookup_at("pro", late, READ_AT + 4),
-        Lookup::Fresh(fresher)
+        cache.lookup_at("pro", now, READ_AT),
+        Lookup::Fresh(Arc::from(&b"new"[..]))
+    );
+}
+
+// Lookup A starts, then lookup B. B comes back with a record; A, which
+// overlapped it, comes back later with a refusal. The refusal wins: asking
+// Supgang again is better than serving a peer it has just refused. A
+// record from a lookup that started before B still cannot return.
+#[test]
+fn a_refusal_wins_over_a_record_from_an_overlapping_lookup() {
+    let now = Instant::now();
+    let cache = RecordCache::default();
+    let older = cache.ticket(now);
+    let newer = cache.ticket(now);
+    let oldest_record = cache.ticket(now);
+    assert_eq!(remember(&cache, newer, b"new", now), Remembered::Applied);
+    cache.forget("pro", older, revoked(), now);
+    assert_eq!(
+        cache.lookup_at("pro", now, READ_AT),
+        Lookup::Missing,
+        "a record outlived a refusal that arrived after it"
+    );
+    assert!(matches!(
+        remember(&cache, older, b"old", now),
+        Remembered::Superseded(Newer::Refused(_))
+    ));
+    let next = cache.ticket(now);
+    assert_eq!(remember(&cache, next, b"next", now), Remembered::Applied);
+    assert!(
+        matches!(
+            remember(&cache, oldest_record, b"x", now),
+            Remembered::Superseded(_)
+        ),
+        "a record from before the newest one was applied"
     );
 }
 
 #[test]
-fn an_answer_too_old_to_order_is_dropped() {
+fn an_answer_too_old_to_order_is_dropped_as_too_late() {
     let now = Instant::now();
     let cache = RecordCache::default();
     let ticket = cache.ticket(now);
     let much_later = now + Duration::from_secs(60);
-    assert!(!cache.remember_at(
-        "pro",
-        ticket,
-        Arc::from(&b"r"[..]),
-        SIGNED_UNTIL,
-        much_later,
-        READ_AT
-    ));
+    assert_eq!(
+        remember(&cache, ticket, b"r", much_later),
+        Remembered::TooOld
+    );
     assert_eq!(cache.lookup_at("pro", much_later, READ_AT), Lookup::Missing);
 }
 
@@ -140,7 +165,7 @@ fn an_answer_too_old_to_order_is_dropped() {
 fn an_unavailable_peer_answers_so_for_a_moment_without_shadowing_a_record() {
     let now = Instant::now();
     let cache = RecordCache::default();
-    cache.mark_unavailable("solis", "timed out", now);
+    cache.mark_unavailable("solis", cache.ticket(now), "timed out", now);
     assert_eq!(
         cache.lookup_at("solis", now, READ_AT),
         Lookup::Unavailable(Arc::from("timed out"))
@@ -152,18 +177,31 @@ fn an_unavailable_peer_answers_so_for_a_moment_without_shadowing_a_record() {
     );
 
     let (cache, output) = cache_with_record(now);
-    cache.mark_unavailable("pro", "timed out", now);
+    cache.mark_unavailable("pro", cache.ticket(now), "timed out", now);
     assert_eq!(cache.lookup_at("pro", now, READ_AT), Lookup::Fresh(output));
+}
+
+// A lookup that timed out after a later one heard a refusal says nothing
+// newer than that refusal, and does not turn it into "unavailable".
+#[test]
+fn an_older_unavailability_does_not_replace_a_newer_refusal() {
+    let now = Instant::now();
+    let cache = RecordCache::default();
+    let older = cache.ticket(now);
+    let newer = cache.ticket(now);
+    cache.forget("pro", newer, revoked(), now);
+    cache.mark_unavailable("pro", older, "timed out", now);
+    assert_eq!(cache.lookup_at("pro", now, READ_AT), Lookup::Missing);
 }
 
 #[test]
 fn spent_bookkeeping_is_pruned() {
     let now = Instant::now();
     let cache = RecordCache::default();
-    assert!(cache.forget("pro", cache.ticket(now), now));
-    cache.mark_unavailable("solis", "timed out", now);
+    cache.forget("pro", cache.ticket(now), revoked(), now);
+    cache.mark_unavailable("solis", cache.ticket(now), "timed out", now);
     let later = now + Duration::from_secs(60);
-    cache.mark_unavailable("other", "timed out", later);
+    cache.mark_unavailable("other", cache.ticket(later), "timed out", later);
     let slots = cache
         .slots
         .lock()

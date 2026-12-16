@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::OwnedMutexGuard;
 
-use crate::peer::{PEER_CACHE_LIMIT, RESOLVE_TIMEOUT};
+use crate::peer::{PEER_CACHE_LIMIT, PeerResolveError, RESOLVE_TIMEOUT};
 
 /// How long a lookup that found Supgang unavailable answers the same for
 /// that peer, so concurrent requests for a peer with no record fail
@@ -47,6 +47,29 @@ pub(crate) enum Lookup {
     Missing,
 }
 
+/// What became of an answer offered to [`RecordCache::remember_at`].
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub(crate) enum Remembered {
+    /// It is the peer's record now.
+    Applied,
+    /// A lookup that started later was applied first; this is what it left.
+    Superseded(Newer),
+    /// It came back too long after its lookup started to be ordered
+    /// against other answers, so it was not used.
+    TooOld,
+}
+
+/// What a lookup that started later left for a peer.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub(crate) enum Newer {
+    /// A current record: serve it.
+    Record(Arc<[u8]>),
+    /// Supgang's refusal, or an answer that was not a current record.
+    Refused(PeerResolveError),
+    /// A record that has expired since.
+    Expired,
+}
+
 /// The order in which lookups of Supgang started.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Ticket {
@@ -69,9 +92,28 @@ struct Slot {
     applied: Option<Ticket>,
     /// Supgang was unavailable for this peer until then, and why.
     unavailable: Option<(Instant, Arc<str>)>,
+    /// What Supgang said when it last contradicted the record.
+    refused: Option<PeerResolveError>,
 }
 
 impl Slot {
+    /// A lookup that started after `ticket` has already been applied.
+    fn is_after(&self, ticket: Ticket) -> bool {
+        self.applied
+            .is_some_and(|applied| ticket.number < applied.number)
+    }
+
+    /// What superseded an older answer, as of `unix`.
+    fn newer(&self, unix: u64) -> Newer {
+        match (&self.record, &self.refused) {
+            (Some(record), _) if unix < record.expires_at => {
+                Newer::Record(Arc::clone(&record.output))
+            }
+            (None, Some(refusal)) => Newer::Refused(refusal.clone()),
+            _ => Newer::Expired,
+        }
+    }
+
     /// Nothing in it still matters at `now`.
     fn is_spent(&self, now: Instant) -> bool {
         self.record.is_none()
@@ -146,9 +188,9 @@ impl RecordCache {
     }
 
     /// Remembers a record read at `now`, signed until `expires_at`, by the
-    /// lookup that took `ticket`. `false`, and nothing changes, when a later
-    /// lookup of the peer has already been applied or the ticket is too old
-    /// to say.
+    /// lookup that took `ticket`. Nothing changes when a lookup that started
+    /// later has already been applied, refusal or record, or when the
+    /// ticket is too old to order; the outcome says which.
     pub(crate) fn remember_at(
         &self,
         peer: &str,
@@ -157,58 +199,64 @@ impl RecordCache {
         expires_at: u64,
         now: Instant,
         unix: u64,
-    ) -> bool {
-        let signed_for = Duration::from_secs(expires_at.saturating_sub(unix));
-        self.apply(peer, ticket, now, |slot| {
-            slot.record = Some(Record {
-                output,
-                expires_at,
-                read_at: now,
-                fresh_until: now + signed_for.min(PEER_CACHE_LIMIT),
-            });
-            slot.unavailable = None;
-        })
-    }
-
-    /// Drops the record for `peer`, when the lookup that took `ticket`
-    /// heard Supgang say something that contradicts it. `false`, and
-    /// nothing changes, when a later lookup has already been applied.
-    pub(crate) fn forget(&self, peer: &str, ticket: Ticket, now: Instant) -> bool {
-        self.apply(peer, ticket, now, |slot| slot.record = None)
-    }
-
-    /// Records that Supgang could not be asked about `peer` at `now`, so a
-    /// lookup without a record answers the same until [`UNAVAILABLE_FOR`]
-    /// has passed. A record, if there is one, is untouched and still wins.
-    pub(crate) fn mark_unavailable(&self, peer: &str, message: &str, now: Instant) {
-        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-        slots.retain(|_peer, slot| !slot.is_spent(now));
-        slots.entry(peer.to_owned()).or_default().unavailable =
-            Some((now + UNAVAILABLE_FOR, Arc::from(message)));
-    }
-
-    fn apply(
-        &self,
-        peer: &str,
-        ticket: Ticket,
-        now: Instant,
-        change: impl FnOnce(&mut Slot),
-    ) -> bool {
+    ) -> Remembered {
         if now.saturating_duration_since(ticket.taken) > TICKET_LIFETIME {
-            return false;
+            return Remembered::TooOld;
         }
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         slots.retain(|_peer, slot| !slot.is_spent(now));
         let slot = slots.entry(peer.to_owned()).or_default();
-        if slot
-            .applied
-            .is_some_and(|applied| ticket.number < applied.number)
-        {
-            return false;
+        if slot.is_after(ticket) {
+            return Remembered::Superseded(slot.newer(unix));
         }
-        change(slot);
+        let signed_for = Duration::from_secs(expires_at.saturating_sub(unix));
+        slot.record = Some(Record {
+            output,
+            expires_at,
+            read_at: now,
+            fresh_until: now + signed_for.min(PEER_CACHE_LIMIT),
+        });
+        slot.refused = None;
+        slot.unavailable = None;
         slot.applied = Some(ticket);
-        true
+        Remembered::Applied
+    }
+
+    /// Drops the record for `peer`, because the lookup that took `ticket`
+    /// heard Supgang say `refusal`, something that contradicts it. A
+    /// refusal always applies, even over a record from a lookup that
+    /// started later but overlapped this one: briefly asking again is
+    /// better than serving a peer Supgang has just refused. A record from a
+    /// lookup that started before the refusal never overrides it.
+    pub(crate) fn forget(
+        &self,
+        peer: &str,
+        ticket: Ticket,
+        refusal: PeerResolveError,
+        now: Instant,
+    ) {
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.retain(|_peer, slot| !slot.is_spent(now));
+        let slot = slots.entry(peer.to_owned()).or_default();
+        slot.record = None;
+        slot.refused = Some(refusal);
+        if !slot.is_after(ticket) {
+            slot.applied = Some(ticket);
+        }
+    }
+
+    /// Records that the lookup that took `ticket` could not ask Supgang
+    /// about `peer`, so a lookup without a record answers the same until
+    /// [`UNAVAILABLE_FOR`] has passed. A record, if there is one, is
+    /// untouched and still wins, and nothing changes when a lookup that
+    /// started later has already been applied: its outcome is newer.
+    pub(crate) fn mark_unavailable(&self, peer: &str, ticket: Ticket, message: &str, now: Instant) {
+        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.retain(|_peer, slot| !slot.is_spent(now));
+        let slot = slots.entry(peer.to_owned()).or_default();
+        if !slot.is_after(ticket) {
+            slot.unavailable = Some((now + UNAVAILABLE_FOR, Arc::from(message)));
+        }
     }
 
     /// Claims the one refresh of `peer`; `None` when one is already running.
