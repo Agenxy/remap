@@ -4,17 +4,17 @@
 //! A `supgang://<peer>/<service>` mapping is resolved when a request is
 //! routed: Supgang says where the peer is now and which key its service
 //! presents, this module remembers the answer for as long as it is signed
-//! for, and the gateway's TLS client for that key verifies the upstream
+//! for (ADR-0042), and the gateway's TLS client for that key verifies the upstream
 //! against it rather than the system roots. Remap never learns an address
 //! at `set` time and never trusts one it did not get from a signed record.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustls::client::WebPkiServerVerifier;
@@ -27,10 +27,15 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
+use crate::peer_cache::{Lookup, Newer, RecordCache, Remembered, Ticket};
+
 /// The longest a resolved peer is remembered, however long its record lasts.
 pub const PEER_CACHE_LIMIT: Duration = Duration::from_secs(300);
 /// The longest one `supgang resolve` may take.
 pub const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
+/// A record read this recently is not asked for again because it lacks a
+/// service: Supgang would give the same answer.
+const RECENTLY_READ: Duration = Duration::from_secs(1);
 /// The most output read back from Supgang.
 const MAX_RESOLVE_OUTPUT: usize = 1 << 20;
 /// The schema this resolver reads: the first that carries service rows.
@@ -114,18 +119,68 @@ pub trait PeerResolver: Send + Sync + fmt::Debug {
 
 type NodeFuture<'a> = Pin<Box<dyn Future<Output = Result<[u8; 32], PeerResolveError>> + Send + 'a>>;
 
-/// The resolver that asks the `supgang` binary, remembering each answer
-/// until its record expires or [`PEER_CACHE_LIMIT`], whichever is sooner.
+/// The resolver that asks the `supgang` binary. It remembers each peer's
+/// signed record and serves it past [`PEER_CACHE_LIMIT`], until the record's
+/// own expiry, while one refresh runs beside the request (ADR-0042).
 pub struct SupgangResolver {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
     command: PathBuf,
-    cache: Mutex<HashMap<(String, String), (ResolvedPeerService, Instant)>>,
+    source: Box<dyn RecordSource>,
+    records: Arc<RecordCache>,
+    clock: Clock,
+}
+
+/// The resolver's view of time: the runtime's monotonic clock and the
+/// system's UNIX clock, both moved on by `skew`, which only tests set.
+#[derive(Default)]
+struct Clock {
+    skew: AtomicU64,
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        tokio::time::Instant::now().into_std() + self.skew()
+    }
+
+    fn unix(&self) -> u64 {
+        unix_now().saturating_add(self.skew().as_secs())
+    }
+
+    fn skew(&self) -> Duration {
+        Duration::from_secs(self.skew.load(Ordering::Relaxed))
+    }
+
+    #[cfg(test)]
+    fn advance(&self, by: Duration) {
+        self.skew.fetch_add(by.as_secs(), Ordering::Relaxed);
+    }
+}
+
+type AskFuture<'a> = Pin<Box<dyn Future<Output = Result<Vec<u8>, PeerResolveError>> + Send + 'a>>;
+
+/// Where signed records come from: the `supgang` binary, or a test's
+/// stand-in. [`RESOLVE_TIMEOUT`] is applied around it, whichever it is.
+trait RecordSource: Send + Sync {
+    fn ask<'a>(&'a self, peer: &'a str) -> AskFuture<'a>;
+}
+
+/// Runs `supgang --json resolve <peer>`.
+struct SupgangCommand(PathBuf);
+
+impl RecordSource for SupgangCommand {
+    fn ask<'a>(&'a self, peer: &'a str) -> AskFuture<'a> {
+        Box::pin(ask(&self.0, peer))
+    }
 }
 
 impl fmt::Debug for SupgangResolver {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("SupgangResolver")
-            .field("command", &self.command)
+            .field("command", &self.inner.command)
             .finish_non_exhaustive()
     }
 }
@@ -155,92 +210,187 @@ impl SupgangResolver {
     /// A resolver for an explicit binary.
     #[must_use]
     pub fn at(command: PathBuf) -> Self {
+        Self::from_source(command.clone(), Box::new(SupgangCommand(command)))
+    }
+
+    fn from_source(command: PathBuf, source: Box<dyn RecordSource>) -> Self {
         Self {
-            command,
-            cache: Mutex::new(HashMap::new()),
+            inner: Arc::new(Inner {
+                command,
+                source,
+                records: Arc::default(),
+                clock: Clock::default(),
+            }),
         }
     }
 
-    fn cached(&self, key: &(String, String)) -> Option<ResolvedPeerService> {
-        self.cached_at(key, Instant::now(), unix_now())
-    }
-
-    /// A remembered answer is good only while BOTH clocks say so: the
-    /// monotonic deadline bounds how long an answer is reused, and the
-    /// record's own expiry is checked again on every hit, because a system
-    /// clock that jumps, or a monotonic clock that paused in sleep, would
-    /// otherwise keep an expired record and its key in service.
-    fn cached_at(
-        &self,
-        key: &(String, String),
-        now: Instant,
-        unix: u64,
-    ) -> Option<ResolvedPeerService> {
-        let mut cache = self.cache.lock().ok()?;
-        let (resolved, until) = cache.get(key)?;
-        if now < *until && resolved.expires_at > unix {
-            return Some(resolved.clone());
+    /// The peer's current signed record. A fresh one is served as is; a
+    /// stale one is served while it is refreshed in the background; only a
+    /// peer with nothing usable waits, one lookup at a time, and a peer
+    /// Supgang was just unavailable for is answered so at once.
+    async fn record(&self, peer: &str) -> Result<Arc<[u8]>, PeerResolveError> {
+        refuse_flag_shaped(peer)?;
+        match self.lookup(peer) {
+            Lookup::Fresh(output) => return Ok(output),
+            Lookup::Stale(output) => {
+                self.refresh_beside(peer);
+                return Ok(output);
+            }
+            Lookup::Unavailable(message) => {
+                return Err(PeerResolveError::Unavailable(message.to_string()));
+            }
+            Lookup::Missing => {}
         }
-        cache.remove(key);
-        None
-    }
-
-    fn remember(&self, key: (String, String), resolved: &ResolvedPeerService) {
-        let signed_for = Duration::from_secs(resolved.expires_at.saturating_sub(unix_now()));
-        let until = Instant::now() + signed_for.min(PEER_CACHE_LIMIT);
-        if let Ok(mut cache) = self.cache.lock() {
-            cache.insert(key, (resolved.clone(), until));
+        let _admitted = self.inner.records.admit(peer).await;
+        match self.lookup(peer) {
+            Lookup::Fresh(output) | Lookup::Stale(output) => Ok(output),
+            Lookup::Unavailable(message) => Err(PeerResolveError::Unavailable(message.to_string())),
+            Lookup::Missing => self.inner.fetch_or_forget(peer).await,
         }
     }
 
-    async fn ask(&self, peer: &str) -> Result<Vec<u8>, PeerResolveError> {
-        // The peer is the one caller-supplied word on this argv; the target
-        // parser refused a flag-shaped one, and it is refused again here.
-        if peer.is_empty() || peer.starts_with('-') {
-            return Err(PeerResolveError::Malformed(
-                "a peer selector cannot start with '-'".into(),
-            ));
-        }
-        let mut child = Command::new(&self.command)
-            .args(["--json", "resolve", peer])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|error| PeerResolveError::Unavailable(error.kind().to_string()))?;
-        let mut stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| PeerResolveError::Unavailable("no output pipe".into()))?;
-        let read = async {
-            let mut output = Vec::new();
-            let mut limited = (&mut stdout).take(MAX_RESOLVE_OUTPUT as u64 + 1);
-            limited
-                .read_to_end(&mut output)
-                .await
-                .map_err(|error| PeerResolveError::Unavailable(error.kind().to_string()))?;
-            let status = child
-                .wait()
-                .await
-                .map_err(|error| PeerResolveError::Unavailable(error.kind().to_string()))?;
-            Ok::<_, PeerResolveError>((output, status))
+    fn lookup(&self, peer: &str) -> Lookup {
+        let clock = &self.inner.clock;
+        self.inner
+            .records
+            .lookup_at(peer, clock.now(), clock.unix())
+    }
+
+    /// Starts the one refresh of `peer`, outside any request. The claim on
+    /// it is released however the task ends, even by panicking.
+    fn refresh_beside(&self, peer: &str) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
         };
-        let (output, status) = tokio::time::timeout(RESOLVE_TIMEOUT, read)
+        let Some(claim) = self.inner.records.claim_refresh(peer) else {
+            return;
+        };
+        let inner = Arc::clone(&self.inner);
+        let peer = peer.to_owned();
+        runtime.spawn(async move {
+            let _claim = claim;
+            // The outcome is in the cache; nobody is waiting for it.
+            let _outcome = inner.fetch_or_forget(&peer).await;
+        });
+    }
+}
+
+impl Inner {
+    /// Asks Supgang about `peer` and keeps or drops its record by what
+    /// Supgang said. A current record is remembered. Supgang being slow or
+    /// absent (`Unavailable`) contradicts nothing: a record is kept, and a
+    /// peer without one answers `Unavailable` for
+    /// [`UNAVAILABLE_FOR`](crate::peer_cache::UNAVAILABLE_FOR).
+    /// Anything else, a refusal or an answer that is not a current record,
+    /// drops the record. Every lookup of Supgang goes through here.
+    async fn fetch_or_forget(&self, peer: &str) -> Result<Arc<[u8]>, PeerResolveError> {
+        let ticket = self.records.ticket(self.clock.now());
+        match self.fetch(peer).await {
+            Ok((output, expires_at, unix)) => self.remember(peer, ticket, output, expires_at, unix),
+            Err(PeerResolveError::Unavailable(detail)) => {
+                self.records
+                    .mark_unavailable(peer, ticket, &detail, self.clock.now());
+                Err(PeerResolveError::Unavailable(detail))
+            }
+            Err(error) => {
+                self.records
+                    .forget(peer, ticket, error.clone(), self.clock.now());
+                Err(error)
+            }
+        }
+    }
+
+    /// Asks Supgang for a current record: its bytes, its expiry, and the
+    /// UNIX time it was checked against.
+    async fn fetch(&self, peer: &str) -> Result<(Arc<[u8]>, u64, u64), PeerResolveError> {
+        let output = tokio::time::timeout(RESOLVE_TIMEOUT, self.source.ask(peer))
             .await
             .map_err(|_elapsed| PeerResolveError::Unavailable("timed out".into()))??;
-        if output.len() > MAX_RESOLVE_OUTPUT {
-            return Err(PeerResolveError::Malformed(
-                "the answer was too large".into(),
-            ));
-        }
-        if !status.success() && !looks_like_envelope(&output) {
-            return Err(PeerResolveError::Unavailable(format!(
-                "exit status {status}"
-            )));
-        }
-        Ok(output)
+        let unix = self.clock.unix();
+        let (_envelope, _node, expires_at) = current_record(&output, unix)?;
+        Ok((Arc::from(output), expires_at, unix))
     }
+
+    /// Remembers a current record. When a lookup that started later got
+    /// there first, its outcome is the answer: its record, or the refusal
+    /// it heard. Neither case, nor an answer too late to order, says that
+    /// Supgang is unavailable, so none opens the unavailable window.
+    fn remember(
+        &self,
+        peer: &str,
+        ticket: Ticket,
+        output: Arc<[u8]>,
+        expires_at: u64,
+        unix: u64,
+    ) -> Result<Arc<[u8]>, PeerResolveError> {
+        let now = self.clock.now();
+        match self
+            .records
+            .remember_at(peer, ticket, Arc::clone(&output), expires_at, now, unix)
+        {
+            Remembered::Applied => Ok(output),
+            Remembered::Superseded(Newer::Record(newer)) => Ok(newer),
+            Remembered::Superseded(Newer::Refused(refusal)) => Err(refusal),
+            Remembered::Superseded(Newer::Expired) => Err(PeerResolveError::Expired),
+            Remembered::TooOld => Err(PeerResolveError::Unavailable(
+                "Supgang answered too late for the answer to be used".into(),
+            )),
+        }
+    }
+}
+
+// The peer is the one caller-supplied word on Supgang's argv; the target
+// parser refused a flag-shaped one, and it is refused again here.
+fn refuse_flag_shaped(peer: &str) -> Result<(), PeerResolveError> {
+    if peer.is_empty() || peer.starts_with('-') {
+        return Err(PeerResolveError::Malformed(
+            "a peer selector cannot start with '-'".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn ask(command: &Path, peer: &str) -> Result<Vec<u8>, PeerResolveError> {
+    refuse_flag_shaped(peer)?;
+    let mut child = Command::new(command)
+        .args(["--json", "resolve", peer])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| PeerResolveError::Unavailable(error.kind().to_string()))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| PeerResolveError::Unavailable("no output pipe".into()))?;
+    let read = async {
+        let mut output = Vec::new();
+        let mut limited = (&mut stdout).take(MAX_RESOLVE_OUTPUT as u64 + 1);
+        limited
+            .read_to_end(&mut output)
+            .await
+            .map_err(|error| PeerResolveError::Unavailable(error.kind().to_string()))?;
+        let status = child
+            .wait()
+            .await
+            .map_err(|error| PeerResolveError::Unavailable(error.kind().to_string()))?;
+        Ok::<_, PeerResolveError>((output, status))
+    };
+    // Bounded by the caller's RESOLVE_TIMEOUT; dropping this future kills
+    // the child.
+    let (output, status) = read.await?;
+    if output.len() > MAX_RESOLVE_OUTPUT {
+        return Err(PeerResolveError::Malformed(
+            "the answer was too large".into(),
+        ));
+    }
+    if !status.success() && !looks_like_envelope(&output) {
+        return Err(PeerResolveError::Unavailable(format!(
+            "exit status {status}"
+        )));
+    }
+    Ok(output)
 }
 
 fn looks_like_envelope(output: &[u8]) -> bool {
@@ -251,21 +401,32 @@ fn looks_like_envelope(output: &[u8]) -> bool {
 impl PeerResolver for SupgangResolver {
     fn resolve<'a>(&'a self, peer: &'a str, service: &'a str) -> ResolveFuture<'a> {
         Box::pin(async move {
-            let key = (peer.to_owned(), service.to_owned());
-            if let Some(resolved) = self.cached(&key) {
-                return Ok(resolved);
+            let output = self.record(peer).await?;
+            let clock = &self.inner.clock;
+            match parse_resolution(&output, service, clock.unix()) {
+                // A service the remembered record does not list may have
+                // been advertised since: ask once more before saying so,
+                // unless the record was read just now. This lookup is not
+                // gated and may run beside a refresh.
+                Err(PeerResolveError::NoService)
+                    if self
+                        .inner
+                        .records
+                        .age(peer, clock.now())
+                        .is_none_or(|age| age >= RECENTLY_READ) =>
+                {
+                    let output = self.inner.fetch_or_forget(peer).await?;
+                    parse_resolution(&output, service, clock.unix())
+                }
+                answer => answer,
             }
-            let output = self.ask(peer).await?;
-            let resolved = parse_resolution(&output, service, unix_now())?;
-            self.remember(key, &resolved);
-            Ok(resolved)
         })
     }
 
     fn resolve_node<'a>(&'a self, peer: &'a str) -> NodeFuture<'a> {
         Box::pin(async move {
-            let output = self.ask(peer).await?;
-            parse_node(&output, unix_now())
+            let output = self.record(peer).await?;
+            parse_node(&output, self.inner.clock.unix())
         })
     }
 }
@@ -276,6 +437,9 @@ struct ResolveEnvelope {
     status: String,
     #[serde(default)]
     error: String,
+    /// The stable error code, from Supgang releases that send one.
+    #[serde(default)]
+    code: String,
     #[serde(default)]
     node_id: String,
     expires_at: Option<u64>,
@@ -361,7 +525,11 @@ fn current_record(
     let envelope: ResolveEnvelope = serde_json::from_slice(output)
         .map_err(|error| PeerResolveError::Malformed(error.to_string()))?;
     if envelope.status == "error" {
-        return Err(PeerResolveError::Refused(envelope.error));
+        return Err(if local_fault(&envelope.code, &envelope.error) {
+            PeerResolveError::Unavailable(envelope.error)
+        } else {
+            PeerResolveError::Refused(envelope.error)
+        });
     }
     if envelope.schema != RESOLVE_SCHEMA {
         return Err(PeerResolveError::Schema(envelope.schema));
@@ -381,6 +549,41 @@ fn current_record(
     let node_id = decode_pin(&envelope.node_id)
         .ok_or_else(|| PeerResolveError::Malformed("the node id is not 64 hex digits".into()))?;
     Ok((envelope, node_id, expires_at))
+}
+
+/// Error codes that describe this computer's Supgang service, not the peer:
+/// a busy or unreachable Supgang says nothing about whether the peer's
+/// signed record still holds, so the record is kept (ADR-0042).
+const LOCAL_FAULT_CODES: [&str; 4] = [
+    "service_unresponsive",
+    "service_busy",
+    "service_unavailable",
+    "local_state_invalid",
+];
+
+/// The same faults as Supgang words them, for releases that send no code.
+const LOCAL_FAULT_MESSAGES: [&str; 4] = [
+    "the local Supgang service did not answer",
+    "local control socket operation failed",
+    "the local Supgang service has too many pending changes",
+    "local control state directory failed validation",
+];
+
+/// Whether a Supgang error is about this computer's Supgang rather than the
+/// peer. A code decides when there is one; an unknown code is about the
+/// peer, so a refusal is never mistaken for a local fault.
+fn local_fault(code: &str, message: &str) -> bool {
+    if !code.is_empty() {
+        return LOCAL_FAULT_CODES.contains(&code);
+    }
+    // The whole message, or the phrase followed only by the detail Supgang
+    // itself adds, so a refusal that merely begins with the words, as one
+    // echoing a peer's chosen name could, is still a refusal.
+    LOCAL_FAULT_MESSAGES.iter().any(|phrase| {
+        message.strip_prefix(phrase).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with(';') || rest.starts_with(" within ")
+        })
+    })
 }
 
 /// The host of a Supgang candidate `host:port`; the port is Supgang's own.
@@ -566,50 +769,5 @@ fn der_length(input: &[u8]) -> Option<(usize, usize)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::{IpAddr, Ipv4Addr};
-    use std::path::PathBuf;
-    use std::time::{Duration, Instant};
-
-    use super::{ResolvedPeerService, SupgangResolver};
-
-    fn resolved(expires_at: u64) -> ResolvedPeerService {
-        ResolvedPeerService {
-            node_id: [0x5a; 32],
-            host: IpAddr::V4(Ipv4Addr::LOCALHOST),
-            port: 4777,
-            key_pin: [0xab; 32],
-            expires_at,
-        }
-    }
-
-    // A remembered answer outlives neither clock: a record whose own expiry
-    // has passed is not served from the cache even while the monotonic
-    // deadline it was remembered under is still open, and it is dropped.
-    #[test]
-    fn a_cached_record_is_dropped_when_its_own_expiry_passes() {
-        let resolver = SupgangResolver::at(PathBuf::from("/nonexistent/supgang"));
-        let key = ("MacSolis".to_owned(), "dibs".to_owned());
-        let now = Instant::now();
-        resolver.remember(key.clone(), &resolved(1_789_321_427));
-        assert!(
-            resolver.cached_at(&key, now, 1_789_300_000).is_some(),
-            "a live record was not served from the cache"
-        );
-        assert!(
-            resolver.cached_at(&key, now, 1_789_321_427).is_none(),
-            "an expired record was served from the cache"
-        );
-        assert!(
-            resolver.cached_at(&key, now, 1_789_300_000).is_none(),
-            "an expired record stayed in the cache"
-        );
-        resolver.remember(key.clone(), &resolved(1_789_321_427));
-        assert!(
-            resolver
-                .cached_at(&key, now + Duration::from_secs(301), 1_789_300_000)
-                .is_none(),
-            "a record was reused past the cache limit"
-        );
-    }
-}
+#[path = "peer_tests.rs"]
+mod tests;

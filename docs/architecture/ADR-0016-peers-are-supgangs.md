@@ -42,7 +42,9 @@ stored as text, like every other target; nothing is resolved at `remap set`.
 - The gateway resolves the peer at route time through Supgang's own versioned
   contract, `supgang --json resolve <peer>` (`supgang.resolve/v5`, whose
   `services` rows carry `{name, port, key_pin}`), caches the answer until the
-  signed record's `expires_at` or five minutes, whichever is sooner, and
+  signed record's `expires_at` or five minutes, whichever is sooner (amended
+  by ADR-0042: past five minutes a still-signed record is served while one
+  background refresh runs), and
   dials the peer's preferred route-compatible candidate host on the
   advertised port over HTTPS.
 - The upstream TLS session is verified against the advertised pin, not the

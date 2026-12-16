@@ -14,6 +14,12 @@ platform claims separate.
 - `remap system status` no longer says DNS is active while macOS is not
   using Remap. It says `on, but macOS is not using it`, why, and what brings
   Remap back.
+- Names routed to another computer through Supgang no longer fail with
+  "Supgang did not answer for the peer in time" when Supgang or this Mac is
+  busy. Remap keeps each computer's signed address record and answers from
+  it while it refreshes in the background, asks Supgang once per computer
+  however many requests arrive, and never uses a record after it expires
+  (ADR-0042).
 - `remap console` opens a full-screen terminal interface. `remap web` serves
   the same interface in a browser on `127.0.0.1` until you stop it. Both show
   status and every mapping live, and add, edit, turn on or off, remove, and
