@@ -69,7 +69,7 @@ impl ControlClient {
                     "E_DAEMON_TIMEOUT",
                     "the Remap daemon did not answer within 15 seconds",
                     Some(
-                        "the request may have completed; verify authoritative state before retrying"
+                        "the request may have completed; check the current state before retrying"
                             .to_owned(),
                     ),
                     true,
@@ -123,9 +123,7 @@ fn control_io_error(phase: &str, error: &io::Error) -> Diagnostic {
     Diagnostic::new(
         "E_CONTROL_TRANSPORT",
         format!("the daemon connection closed during control {phase}"),
-        Some(
-            "the request may have completed; verify authoritative state before retrying".to_owned(),
-        ),
+        Some("the request may have completed; check the current state before retrying".to_owned()),
         true,
     )
     .with_context("outcome", "unknown")

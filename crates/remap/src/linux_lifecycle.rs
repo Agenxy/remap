@@ -211,7 +211,7 @@ fn confirm_approval(token: &str, operation: &str) -> Result<(), Diagnostic> {
         token.to_owned()
     };
     let prompt = if interactive {
-        format!("Type '{expected}' to approve this exact {operation} preview: ")
+        format!("Type '{expected}' to approve this {operation}: ")
     } else {
         "Non-interactive approval requires the full 64-character token on standard input: "
             .to_owned()
@@ -232,11 +232,8 @@ fn confirm_approval(token: &str, operation: &str) -> Result<(), Diagnostic> {
             "approval was not confirmed; rerun 'remap system {operation}' for a fresh preview"
         )));
     }
-    writeln!(
-        stderr,
-        "Approval confirmed. Applying only the reviewed state."
-    )
-    .map_err(|error| lifecycle_error("write the lifecycle approval result", &error))?;
+    writeln!(stderr, "Approved. Applying the changes shown above.")
+        .map_err(|error| lifecycle_error("write the lifecycle approval result", &error))?;
     Ok(())
 }
 

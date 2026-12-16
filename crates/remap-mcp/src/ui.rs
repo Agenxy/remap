@@ -17,7 +17,7 @@ pub(crate) fn dashboard_uri() -> &'static str {
     URI.get_or_init(|| format!("{DASHBOARD_URI_BASE}/{}", dashboard_build()))
 }
 
-/// Self-contained dashboard document carrying its visible build identifier.
+/// Self-contained dashboard document.
 pub(crate) fn dashboard_html() -> &'static str {
     DASHBOARD_HTML
 }
@@ -72,9 +72,7 @@ pub(crate) fn resource_meta() -> MetaObject {
     );
     object.insert(
         "openai/widgetDescription".to_owned(),
-        json!(
-            "Inspect the local Remap registry, exact tool results, and revision-checked changes."
-        ),
+        json!("See and change the names Remap maps on this computer."),
     );
     MetaObject(object)
 }
@@ -92,7 +90,6 @@ mod tests {
         assert_eq!(dashboard_build(), expected);
         assert_eq!(dashboard_uri(), format!("{DASHBOARD_URI_BASE}/{expected}"));
         assert_eq!(dashboard_html(), DASHBOARD_HTML);
-        assert!(dashboard_html().contains(&format!("panel {}", env!("CARGO_PKG_VERSION"))));
         assert!(!dashboard_html().contains("__REMAP_"));
         assert_ne!(dashboard_uri(), DASHBOARD_URI_BASE);
     }

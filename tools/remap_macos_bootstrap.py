@@ -57,9 +57,9 @@ def bootstrap_helper(root: Path, source: Path, expected_cdhash: str):
     for path in (destination, staging):
         if path.exists() or path.is_symlink():
             raise RuntimeError("a random privileged-helper path already exists")
-    notice = "Bootstrap preflight: privately staging one descriptor-pinned helper"
-    notice += " under /Library/PrivilegedHelperTools. Unverified bytes remain"
-    notice += " root-only; product mutation still requires separate approval."
+    notice = "Preparing a temporary installer helper under"
+    notice += " /Library/PrivilegedHelperTools. Nothing is installed until you"
+    notice += " approve the preview."
     print(notice)
     with (
         reviewed_bootstrap_source(root, source, expected_cdhash) as reviewed,
