@@ -53,7 +53,11 @@ as valid for hours was already in hand.
    decides where Supgang sends one (`service_unresponsive`, `service_busy`,
    `service_unavailable`, `local_state_invalid`); an unknown code counts as
    being about the peer. Without a code, the messages Supgang uses for those
-   faults decide. If Supgang refused the peer, or answered with something that is not a
+   faults decide, matched whole or with only Supgang's own detail after
+   them, so a refusal that merely begins with the same words stays a
+   refusal. `local_state_invalid` can last, and while it does, a revocation
+   is seen only at the record's signed expiry, the bound decision 4 sets
+   for an unavailable Supgang. If Supgang refused the peer, or answered with something that is not a
    current record, the record is dropped, and the next request waits for a
    fresh answer. The same rule applies to every lookup of Supgang: the
    background refresh, the first lookup of a peer, and the lookup in (6).

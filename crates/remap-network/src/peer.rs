@@ -576,9 +576,14 @@ fn local_fault(code: &str, message: &str) -> bool {
     if !code.is_empty() {
         return LOCAL_FAULT_CODES.contains(&code);
     }
-    LOCAL_FAULT_MESSAGES
-        .iter()
-        .any(|prefix| message.starts_with(prefix))
+    // The whole message, or the phrase followed only by the detail Supgang
+    // itself adds, so a refusal that merely begins with the words, as one
+    // echoing a peer's chosen name could, is still a refusal.
+    LOCAL_FAULT_MESSAGES.iter().any(|phrase| {
+        message.strip_prefix(phrase).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with(';') || rest.starts_with(" within ")
+        })
+    })
 }
 
 /// The host of a Supgang candidate `host:port`; the port is Supgang's own.

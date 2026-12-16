@@ -286,6 +286,7 @@ async fn a_busy_or_broken_local_supgang_keeps_the_record() {
     }
     let about_the_peer = [
         supgang_error(None, "no known peer significantly matches pro"),
+        supgang_error(None, "local control socket operation failed was revoked"),
         supgang_error(
             Some("peer_revoked"),
             "the local Supgang service did not answer",
