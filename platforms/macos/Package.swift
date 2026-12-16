@@ -40,6 +40,7 @@ let package = Package(
         .executable(name: "remap-release-key", targets: ["RemapReleaseKey"]),
         .executable(name: "remap-release-xar-signer", targets: ["RemapReleaseXARSigner"]),
         .executable(name: "remap-resolver", targets: ["RemapResolver"]),
+        .executable(name: "remap-signing-keys", targets: ["RemapSigningKeys"]),
         .executable(name: "remap-system", targets: ["RemapSystem"]),
         .executable(name: "Remap", targets: ["RemapApp"])
     ],
@@ -154,6 +155,16 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "RemapSigningKeys",
+            exclude: embeddedInfoPlistSource,
+            swiftSettings: strictSwift,
+            linkerSettings: [
+                .linkedFramework("CryptoKit"),
+                .linkedFramework("Security"),
+                embeddedInfoPlist("RemapSigningKeys")
+            ]
+        ),
+        .executableTarget(
             name: "RemapSystem",
             dependencies: ["RemapSystemKit"],
             exclude: embeddedInfoPlistSource,
@@ -213,6 +224,11 @@ let package = Package(
         .testTarget(
             name: "RemapReleaseXARSignerTests",
             dependencies: ["RemapReleaseXARSigner"],
+            swiftSettings: strictSwift
+        ),
+        .testTarget(
+            name: "RemapSigningKeysTests",
+            dependencies: ["RemapSigningKeys"],
             swiftSettings: strictSwift
         ),
         .testTarget(

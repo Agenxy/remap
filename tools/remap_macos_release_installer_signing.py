@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import cast
 
 from tools import remap_macos_installer_signing as local_signing
+from tools import remap_macos_key_names as key_names
 from tools import remap_macos_signing as codesigning
 from tools.remap_macos_signing import login_keychain
 
@@ -70,6 +71,8 @@ def ensure_release_installer_identity(root: Path) -> ReleaseInstallerSigningIden
         raise RuntimeError(
             "the Remap release Installer identity does not match its pinned certificate"
         )
+    # The pinned key is kept for good, so it is renamed in place, never replaced.
+    _ = key_names.name_identity_key(identity, headless=codesigning.headless_trust())
     return identity
 
 
@@ -172,12 +175,20 @@ def verify_package_signature(package: Path, pinned_certificate: Path) -> None:
 
 def certificate_sha256(pinned_certificate: Path) -> str:
     """Return the digest of one safe PEM-encoded Installer certificate."""
+    return certificate_digests(pinned_certificate)[1]
+
+
+def certificate_digests(pinned_certificate: Path) -> tuple[str, str]:
+    """Return the SHA-1 and SHA-256 of one safe PEM-encoded Installer certificate."""
     if not pinned_certificate.is_file() or pinned_certificate.is_symlink():
         raise RuntimeError("the pinned release Installer certificate is unsafe")
     pinned_der = bytes(
         ssl.PEM_cert_to_DER_cert(pinned_certificate.read_text(encoding="ascii"))
     )
-    return hashlib.sha256(pinned_der).hexdigest().upper()
+    return (
+        hashlib.sha1(pinned_der).hexdigest().upper(),
+        hashlib.sha256(pinned_der).hexdigest().upper(),
+    )
 
 
 def _verify_package_signature(package: Path, *, expected_sha256: str) -> None:

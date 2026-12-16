@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tools import remap_macos_key_names as key_names
 from tools import remap_macos_release_installer_signing as release_signing
 
 
@@ -41,8 +42,12 @@ class MacOSReleaseInstallerSigningTests(unittest.TestCase):
                 "login_keychain",
                 return_value=keychain,
             ),
+            mock.patch.object(key_names, "name_identity_key") as name,
         ):
             identity = release_signing.ensure_release_installer_identity(root)
+
+        # The pinned key is named after the identity once it matches the pin.
+        name.assert_called_once_with(identity, headless=mock.ANY)
 
         self.assertEqual(
             capture.call_args.args[0],
