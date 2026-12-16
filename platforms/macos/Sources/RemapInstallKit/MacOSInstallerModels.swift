@@ -224,6 +224,21 @@ public struct MacOSInstallerStatus: Codable, Equatable, Sendable {
     /// Why DNS is falling back to ordinary DNS on its own, while it waits to
     /// re-arm (ADR-0036). Absent from an older service, and in every other state.
     public var dnsFallback: MacOSInstallerDNSFallback?
+    /// Why macOS does not use Remap's DNS while it is on (ADR-0044). Absent
+    /// from an older service, and while macOS uses Remap.
+    public var dnsHeld: MacOSInstallerDNSHold?
+}
+
+/// Why macOS bypasses an activation that is on, in a stable code and plain
+/// words: never a name the owner looks up, an address, or traffic.
+public struct MacOSInstallerDNSHold: Codable, Equatable, Sendable {
+    public let reasonCode: String
+    public let meaning: String
+
+    public init(reasonCode: String, meaning: String) {
+        self.reasonCode = reasonCode
+        self.meaning = meaning
+    }
 }
 
 /// The supervisor's recorded reason for falling back, in stable codes and

@@ -6,6 +6,14 @@ platform claims separate.
 
 ## Unreleased
 
+- A macOS upgrade that empties a network's DNS servers no longer stops Remap.
+  macOS 27.4 changed Wi-Fi's servers from Remap's to an empty list. Remap
+  took that for another app's choice and stood aside, so no mapped name
+  resolved until someone fixed it by hand. An empty list now counts as no
+  setting at all, and Remap takes DNS back on its own (ADR-0044).
+- `remap system status` no longer says DNS is active while macOS is not
+  using Remap. It says `on, but macOS is not using it`, why, and what brings
+  Remap back.
 - `remap console` opens a full-screen terminal interface. `remap web` serves
   the same interface in a browser on `127.0.0.1` until you stop it. Both show
   status and every mapping live, and add, edit, turn on or off, remove, and

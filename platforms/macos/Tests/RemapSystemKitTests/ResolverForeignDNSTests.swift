@@ -303,8 +303,13 @@ extension ActivatedMac {
                 }
             },
             commitPreparedDNS: { record in
-                if record.payload.phase == .prepared {
+                switch record.payload.phase {
+                case .prepared:
                     _ = try configurator.commitPrepared()
+                case .active:
+                    // As the product does when macOS does not use an
+                    // active record's services (ResolverReconciler).
+                    try configurator.reassertActive(record: record)
                 }
             },
             handOff: { record, publish in

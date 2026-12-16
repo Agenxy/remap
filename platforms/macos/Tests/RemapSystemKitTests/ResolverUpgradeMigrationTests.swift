@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+@testable import RemapSystemKit
+import Testing
+
+// ADR-0044. The macOS 27.4 upgrade migrated a Wi-Fi service whose DNS Remap
+// owned from {"ServerAddresses": ["127.0.0.1"]} to {"ServerAddresses": []}.
+// Remap had captured no DNS entity before activation, so the empty list
+// matched neither its prior nor its installed configuration, and the
+// supervisor deferred to "another agent" that did not exist for hours.
+
+private let wifi = "wifi"
+private let routerResolver = "192.168.1.1"
+
+@Test
+func aConfigurationThatNamesNothingIsTheSameAsNone() throws {
+    #expect(try namesNothing(PropertyLists.encode(["ServerAddresses": [String]()])))
+    #expect(try namesNothing(PropertyLists.encode([:])))
+    #expect(try namesNothing(PropertyLists.encode(["ServerAddresses": [String](), "SearchDomains": [String]()])))
+    #expect(try !namesNothing(PropertyLists.encode(["ServerAddresses": [routerResolver]])))
+    #expect(try !namesNothing(PropertyLists.encode(["SearchDomains": ["example.test"]])))
+    #expect(try !namesNothing(PropertyLists.encode(["ServerPort": 5353])))
+    #expect(try !namesNothing(PropertyLists.encode(["DomainName": "example.test"])))
+}
+
+@Test
+func aMacOSUpgradeThatEmptiesRemapsServiceIsRearmedNotDeferredTo() async throws {
+    let mac = try ActivatedMac()
+    #expect(mac.network.service(wifi)?.persisted != nil)
+    // The upgrade's migration, exactly as MacMarine's preferences recorded it.
+    try mac.network.userSets(wifi, servers: [])
+    #expect(try mac.network.snapshot().globalServers == [routerResolver])
+    let run = SupervisedMac(mac)
+
+    try await eventually { (try? mac.network.loopbackServiceIDs()) == [wifi] }
+    try await eventually { run.states().last == .ready }
+    await run.stop()
+
+    #expect(!run.states().contains(.deferred(code: "E_RESOLVER_DNS_CHANGED_ELSEWHERE")))
+    #expect(try mac.network.snapshot().globalServers == [loopbackResolver])
+    #expect(mac.store.current?.payload.phase == .active)
+    #expect(try mac.store.current?.activationIdentifier() == mac.identity)
+}
+
+@Test
+func deactivatingAfterTheUpgradeEmptiedTheServiceLeavesItAsMacOSLeftIt() throws {
+    let mac = try ActivatedMac()
+    try mac.network.userSets(wifi, servers: [])
+    let migrated = mac.network.service(wifi)?.persisted
+
+    try mac.configurator.restoreOrdinaryDNS(retainPreparedRecord: false)
+
+    // Nothing of Remap's is left to remove, and an empty list is what the
+    // owner had before Remap in every way macOS resolves.
+    #expect(mac.network.service(wifi)?.persisted == migrated)
+    #expect(try mac.network.snapshot().globalServers == [routerResolver])
+    #expect(mac.store.current == nil)
+}
+
+@Test
+func statusNamesWhyMacOSIsNotUsingAnActiveRecord() throws {
+    let mac = try ActivatedMac()
+    let record = try #require(mac.store.current)
+    #expect(try mac.configurator.hold(record: record) == nil)
+
+    // The upgrade's migration: nothing holds the resolver, so Remap takes it back.
+    try mac.network.userSets(wifi, servers: [])
+    #expect(try mac.configurator.hold(record: record) == .reclaiming)
+
+    // Someone chose other servers: Remap waits, and says so.
+    try mac.network.userSets(wifi, servers: ["10.0.0.243"])
+    let changed = try #require(try mac.configurator.hold(record: record))
+    #expect(changed == .deferred(.dnsChangedElsewhere(serviceID: wifi), serviceName: nil))
+    #expect(changed.code == "E_RESOLVER_DNS_CHANGED_ELSEWHERE")
+    #expect(changed.meaning.contains("System Settings › Network"))
+
+    let held = try ActivatedMac()
+    held.network.agentOverrides(wifi, servers: ["10.0.0.243"])
+    let heldRecord = try #require(held.store.current)
+    let vpn = try #require(try held.configurator.hold(record: heldRecord))
+    #expect(vpn.code == "E_RESOLVER_HELD_ELSEWHERE")
+    #expect(mac.network.commitCount == 0)
+    #expect(held.network.commitCount == 0)
+}

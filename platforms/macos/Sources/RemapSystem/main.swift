@@ -40,11 +40,13 @@ enum RemapSystemCommand {
             let plan = try resolver.plan()
             try render(command: command, value: plan, json: json)
         case "status":
-            let status = try NativeResolverStatus(
+            var status = try NativeResolverStatus(
                 record: resolver.activeRecord(),
                 bypassStore: .standard,
                 turnedOffStore: .standard
             )
+            // A reading that fails never decides whether status can be read.
+            status.hold = try? resolver.hold()
             try render(command: command, value: status, json: json)
         case "activate":
             let ownerUID = try requiredUInt32(values, flag: "--owner-uid")
