@@ -157,3 +157,21 @@ func systemStatusSaysWhyDNSIsFallingBack() throws {
     #expect(RemapLifecycleCLIOutput.fallbackLine(nil)
         == "falling back to ordinary DNS on its own; Remap DNS comes back by itself when that clears")
 }
+
+/// On 15 December the owner read "DNS: active" beside "Recovery needed: no"
+/// for almost four hours while macOS used none of Remap's names. An
+/// activation that macOS bypasses now says so, why, and what brings it back.
+@Test
+func systemStatusNeverCallsABypassedActivationActive() throws {
+    let json = #"""
+    {"schemaVersion":1,"generations":[],"transactions":[],"services":[],\#
+    "dns":{"active":true,"configuredServiceCount":1,"effectiveRemapServiceCount":0},\#
+    "dnsHeld":{"reasonCode":"E_RESOLVER_DNS_CHANGED_ELSEWHERE","meaning":"another app or setting chose other \#
+    DNS servers for Wi-Fi. Remap answers again when they are removed in System Settings › Network"}}
+    """#
+    let status = try JSONDecoder().decode(MacOSInstallerStatus.self, from: Data(json.utf8))
+    let line = RemapLifecycleCLIOutput.dnsLine(status)
+    #expect(line.hasPrefix("on, but macOS is not using it: another app or setting chose other DNS servers for Wi-Fi."))
+    #expect(line.hasSuffix("System Settings › Network (E_RESOLVER_DNS_CHANGED_ELSEWHERE)"))
+    #expect(!line.contains("active ("))
+}

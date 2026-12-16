@@ -314,11 +314,15 @@ final class ActivatedMac: Sendable {
         )
     }
 
-    init(stableIdentity: Bool = true) throws {
+    /// `priorServers` are DNS servers the owner set on Wi-Fi before Remap.
+    init(stableIdentity: Bool = true, priorServers: [String]? = nil) throws {
         network = ResolverTestNetwork([
             .init(serviceID: wifi, connected: true, dhcp: [wifiResolver]),
             .init(serviceID: tether, connected: false, dhcp: [tetherResolver])
         ])
+        if let priorServers {
+            try network.userSets(wifi, servers: priorServers)
+        }
         guard let observed = try network.snapshot().service(wifi) else {
             throw ResolverError.noUsableUpstream
         }

@@ -13,6 +13,9 @@ struct MacOSResolverObservation: Equatable, Sendable {
     /// The supervisor's last fallback, while a prepared activation waits to
     /// re-arm; nil when DNS is active or never fell back.
     var fallback: ResolverBypassPayload?
+    /// Why macOS does not use an active record right now; nil while it does
+    /// (ADR-0044).
+    var hold: ResolverHold?
 
     var recordPresent: Bool {
         phase != nil
@@ -54,7 +57,9 @@ struct NativeMacOSResolverController: MacOSResolverControlling, Sendable {
             turnedOff: record == nil ? (try? DNSTurnedOffStore(directory: store.directory).read())?.payload : nil,
             fallback: record?.payload.phase == .prepared
                 ? (try? ResolverBypassStore(directory: store.directory).read())?.payload
-                : nil
+                : nil,
+            // A reading that fails never decides whether status can be read.
+            hold: record?.payload.phase == .active ? try? resolver.hold(store: store) : nil
         )
     }
 

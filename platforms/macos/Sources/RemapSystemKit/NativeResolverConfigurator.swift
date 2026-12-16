@@ -231,6 +231,51 @@ struct NativeResolverConfigurator: Sendable {
         }
     }
 
+    /// Points an active record's services at Remap again where its
+    /// configuration was lost and nothing anyone chose replaced it, in one
+    /// compare-and-set commit and without passing through the prior state,
+    /// which another resolver could keep from ever verifying. When the
+    /// commit applies but another resolver still wins over it, the record
+    /// stays active over Remap's configuration and the deferral says so: the
+    /// next pass writes nothing (ADR-0036, ADR-0044).
+    func reinstallActive(record: ActivationRecord) throws {
+        // A deactivation since the record was loaded removed or changed it;
+        // pointing a service at Remap now would leave loopback DNS with no
+        // record to restore it.
+        let current = try store.read()
+        try current.verify()
+        guard current == record, current.payload.phase == .active else {
+            throw ResolverError.invalidActivationRecord
+        }
+        let services = record.payload.services
+        try network.preflightLoopback(ownerUID: record.payload.ownerUID)
+        let snapshot = try network.snapshot()
+        // Under an active record only Remap's configuration or a lost one is
+        // written over, never a prior state with servers in it.
+        let refused = try services.compactMap { service -> String? in
+            guard let observed = snapshot.service(service.serviceID) else { return service.serviceID }
+            let writable = try holdsInstalledConfiguration(observed, record: service) || holdsNoChoice(observed)
+            return writable ? nil : service.serviceID
+        }
+        guard refused.isEmpty else {
+            throw ResolverError.configurationConflict(refused.sorted())
+        }
+        try network.commit(installation(services: services, snapshot: snapshot))
+        do {
+            try awaitConfiguration { current in
+                try installationApplied(services: services, snapshot: current)
+            }
+        } catch {
+            let snapshot = try network.snapshot()
+            let installed = try services.allSatisfy { service in
+                guard let current = snapshot.service(service.serviceID) else { return false }
+                return try holdsInstalledConfiguration(current, record: service)
+            }
+            guard installed else { throw error }
+            throw ResolverDeferral.resolverHeldElsewhere
+        }
+    }
+
     /// Restores every owned service that still holds Remap's configuration,
     /// refusing all restoration when any owned service was changed by the
     /// user, then retains the activation as prepared or removes it.
@@ -315,8 +360,11 @@ struct NativeResolverConfigurator: Sendable {
             throw ResolverError.configurationConflict(conflicts.sorted())
         }
         let changes = try services.compactMap { service -> ServiceConfigurationChange? in
+            // Remap's configuration, or nothing anyone chose where it was
+            // lost, goes back to the captured prior state (ADR-0044).
             guard let current = snapshot.service(service.serviceID),
                   try holdsInstalledConfiguration(current, record: service)
+                  || (holdsNoChoice(current) && !holdsPriorConfiguration(current, record: service))
             else {
                 return nil
             }
@@ -401,7 +449,10 @@ struct NativeResolverConfigurator: Sendable {
                     enabled: true
                 )
             }
-            return installed ? restoration(service, from: current) : nil
+            // A leaving service gets its prior state back, from Remap's
+            // configuration or from nothing anyone chose (ADR-0044).
+            let lost = try holdsNoChoice(current) && !holdsPriorConfiguration(current, record: service)
+            return installed || lost ? restoration(service, from: current) : nil
         }
     }
 
@@ -441,7 +492,7 @@ struct NativeResolverConfigurator: Sendable {
             guard let current = snapshot.service(service.serviceID) else { return nil }
             let installed = try holdsInstalledConfiguration(current, record: service)
             let prior = try holdsPriorConfiguration(current, record: service)
-            return installed || prior ? nil : service.serviceID
+            return try installed || prior || holdsNoChoice(current) ? nil : service.serviceID
         }
     }
 

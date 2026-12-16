@@ -68,7 +68,8 @@ protocol ActivationRecordStoring: Sendable {
 extension ActivationStore: ActivationRecordStoring {}
 
 /// Whether the persisted DNS protocol matches an encoded configuration,
-/// ignoring dictionary order, and is enabled as expected.
+/// ignoring dictionary order, and is enabled as expected. A configuration
+/// that names nothing matches an absent one.
 func persistedMatches(
     _ service: ObservedNetworkService,
     configuration: Data?,
@@ -80,9 +81,39 @@ func persistedMatches(
         return true
     case let (current?, expected?):
         return try PropertyLists.equal(PropertyLists.decode(current), encoded: expected)
-    case (.some, nil), (nil, .some):
-        return false
+    case let (current?, nil):
+        return try namesNothing(current)
+    case let (nil, expected?):
+        return try namesNothing(expected)
     }
+}
+
+/// Whether an encoded DNS configuration says nothing: every value is an
+/// empty list, dictionary, or string. macOS resolves through the network's
+/// own servers for it exactly as for an absent configuration, and a macOS
+/// upgrade migrates an absent one to an empty `ServerAddresses` list
+/// (ADR-0044). A server, a search domain, or any other value is a choice
+/// someone made, and never matches.
+func namesNothing(_ configuration: Data) throws -> Bool {
+    try PropertyLists.decode(configuration).values.allSatisfy { value in
+        switch value {
+        case let list as [Any]: list.isEmpty
+        case let dictionary as [String: Any]: dictionary.isEmpty
+        case let text as String: text.isEmpty
+        default: false
+        }
+    }
+}
+
+/// Whether a service has no DNS servers anyone chose: no configuration, or
+/// one that names nothing. On a service Remap owns, that means Remap's
+/// configuration was lost, as a macOS upgrade's migration loses it, and
+/// nothing replaced it, so Remap may write over it whatever the prior state
+/// was (ADR-0044).
+func holdsNoChoice(_ service: ObservedNetworkService) throws -> Bool {
+    guard service.enabled else { return false }
+    guard let configuration = service.configuration else { return true }
+    return try namesNothing(configuration)
 }
 
 func holdsInstalledConfiguration(
