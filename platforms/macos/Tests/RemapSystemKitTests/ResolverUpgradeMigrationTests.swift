@@ -126,7 +126,14 @@ func statusDoesNotPromiseAReclaimWhileAnotherResolverWinsOverRemaps() throws {
 /// then waits for the VPN without writing again.
 @Test
 func anEmptiedServiceUnderAVPNIsReinstalledOnceAndThenWaitedOut() async throws {
-    let mac = try ActivatedMac(priorServers: ["1.1.1.1"])
+    // MacMarine's own state, no DNS before Remap, and an owner's own servers.
+    for prior in [nil, ["1.1.1.1"]] as [[String]?] {
+        try await reinstalledOnceUnderAVPN(prior: prior)
+    }
+}
+
+private func reinstalledOnceUnderAVPN(prior: [String]?) async throws {
+    let mac = try ActivatedMac(priorServers: prior)
     try mac.network.userSets(wifi, servers: [])
     mac.network.update { $0.unattributedGlobal = ["100.100.100.100"] }
     let reconciler = mac.supervisingReconciler()
@@ -146,4 +153,19 @@ func anEmptiedServiceUnderAVPNIsReinstalledOnceAndThenWaitedOut() async throws {
     try await reconciler.reconcile()
     #expect(try mac.network.snapshot().globalServers == [loopbackResolver])
     #expect(mac.network.commitCount == 1)
+}
+
+@Test
+func aDeactivationSinceTheRecordWasLoadedIsNeverWrittenOver() throws {
+    let mac = try ActivatedMac(priorServers: ["1.1.1.1"])
+    try mac.network.userSets(wifi, servers: [])
+    let loaded = try #require(mac.store.current)
+    // The owner deactivates between the supervisor loading the record and
+    // putting Remap's configuration back.
+    try mac.configurator.restoreOrdinaryDNS(retainPreparedRecord: false)
+    let commits = mac.network.commitCount
+
+    #expect(throws: (any Error).self) { try mac.configurator.reinstallActive(record: loaded) }
+    #expect(mac.network.commitCount == commits)
+    #expect(try mac.network.loopbackServiceIDs().isEmpty)
 }

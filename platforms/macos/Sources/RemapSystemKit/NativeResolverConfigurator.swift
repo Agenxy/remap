@@ -239,9 +239,28 @@ struct NativeResolverConfigurator: Sendable {
     /// stays active over Remap's configuration and the deferral says so: the
     /// next pass writes nothing (ADR-0036, ADR-0044).
     func reinstallActive(record: ActivationRecord) throws {
+        // A deactivation since the record was loaded removed or changed it;
+        // pointing a service at Remap now would leave loopback DNS with no
+        // record to restore it.
+        let current = try store.read()
+        try current.verify()
+        guard current == record, current.payload.phase == .active else {
+            throw ResolverError.invalidActivationRecord
+        }
         let services = record.payload.services
         try network.preflightLoopback(ownerUID: record.payload.ownerUID)
-        try network.commit(installation(services: services, snapshot: network.snapshot()))
+        let snapshot = try network.snapshot()
+        // Under an active record only Remap's configuration or a lost one is
+        // written over, never a prior state with servers in it.
+        let refused = try services.compactMap { service -> String? in
+            guard let observed = snapshot.service(service.serviceID) else { return service.serviceID }
+            let writable = try holdsInstalledConfiguration(observed, record: service) || holdsNoChoice(observed)
+            return writable ? nil : service.serviceID
+        }
+        guard refused.isEmpty else {
+            throw ResolverError.configurationConflict(refused.sorted())
+        }
+        try network.commit(installation(services: services, snapshot: snapshot))
         do {
             try awaitConfiguration { current in
                 try installationApplied(services: services, snapshot: current)
