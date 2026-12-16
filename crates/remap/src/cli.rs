@@ -390,7 +390,7 @@ fn system_command() -> Command {
 
 fn status_command() -> Command {
     Command::new("status")
-        .about("Shows authoritative registry status")
+        .about("Shows Remap's status")
         .long_about(
             "Reads the registry revision, mapping counts, schema, daemon version, any\n\
              maintenance condition that currently blocks mutation, and whether the upstream\n\

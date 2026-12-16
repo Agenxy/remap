@@ -27,6 +27,11 @@ why ("Activation picks the service macOS uses, and a fallback says why"
 below). This adds the optional `dnsFallback` key to the installer status and
 the stable reason code `E_RESOLVER_SCOPE` to the bypass record.
 
+Amended 2026-12-16 by ADR-0044: a DNS configuration that names nothing
+matches an absent one when Remap compares a service with its prior and
+installed configurations. Status now names why macOS bypasses an active
+record, in the optional `dnsHeld` key.
+
 ## Context
 
 On 31 October at about 01:15Z the owner's Mac had Private Internet Access

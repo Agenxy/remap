@@ -12,6 +12,8 @@ public struct NativeResolverStatus: Encodable, Sendable {
     /// The owner's deliberate turn-off, shown only while no activation exists.
     public private(set) var turnedOff: DNSTurnedOffPayload?
     public private(set) var turnedOffError: String?
+    /// Why macOS does not use the active record right now (ADR-0044).
+    public var hold: ResolverHold?
 
     public init(
         record: ActivationRecord?,
@@ -61,6 +63,12 @@ public struct NativeResolverStatus: Encodable, Sendable {
         case lastResolverBypassError
         case dnsTurnedOff
         case dnsTurnedOffError
+        case dnsHeld
+    }
+
+    private struct EncodedHold: Encodable {
+        let reasonCode: String
+        let meaning: String
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -77,6 +85,10 @@ public struct NativeResolverStatus: Encodable, Sendable {
         try container.encodeIfPresent(bypassError, forKey: .lastResolverBypassError)
         try container.encodeIfPresent(turnedOff, forKey: .dnsTurnedOff)
         try container.encodeIfPresent(turnedOffError, forKey: .dnsTurnedOffError)
+        try container.encodeIfPresent(
+            hold.map { EncodedHold(reasonCode: $0.code, meaning: $0.meaning) },
+            forKey: .dnsHeld
+        )
     }
 
     /// The headline: on, falling back on its own, off on purpose, or never on.
@@ -89,8 +101,9 @@ public struct NativeResolverStatus: Encodable, Sendable {
                     "  Version  \(record.payload.productVersion)"
                 ]
             }
+            let headline = hold.map { "Native DNS is on, but macOS is not using it: \($0.meaning) (\($0.code))" }
             return [
-                "Native DNS is active",
+                headline ?? "Native DNS is active",
                 "  Services \(record.payload.services.count)",
                 "  Version  \(record.payload.productVersion)"
             ]

@@ -327,7 +327,8 @@ public struct MacOSInstaller: Sendable {
                     meaning: bypassReasonMeaning(fallback.reasonCode),
                     bypassedAtMilliseconds: fallback.bypassedAtMilliseconds
                 )
-            }
+            },
+            dnsHeld: dnsState.hold.map { MacOSInstallerDNSHold(reasonCode: $0.code, meaning: $0.meaning) }
         )
     }
 

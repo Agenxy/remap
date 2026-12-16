@@ -28,7 +28,7 @@ impl Diagnostic {
             code: "R001".into(),
             message: "the command could not be understood".into(),
             detail: detail.trim().to_owned(),
-            hint: "Run 'remap --help' to see the complete command surface.".into(),
+            hint: "Run 'remap --help' to see all commands.".into(),
             retryable: false,
             context: BTreeMap::new(),
             exit_code: 2,
@@ -74,7 +74,7 @@ impl Diagnostic {
     pub(crate) fn internal(detail: impl Into<String>) -> Self {
         Self {
             code: "R900".into(),
-            message: "Remap encountered an internal command-state error".into(),
+            message: "Remap hit an internal error".into(),
             detail: detail.into(),
             hint: "Please report this with the Remap version and command, but remove private names and addresses first.".into(),
             retryable: false,

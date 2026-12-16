@@ -122,13 +122,13 @@ pub(crate) fn list(cache_hints: bool, include_app: bool) -> ListResourcesResult 
         resource(
             STATUS_URI,
             "status",
-            "Current authoritative registry status",
+            "Current Remap status",
             "application/json",
         ),
         resource(
             MAPPINGS_URI,
             "mappings",
-            "First bounded page of authoritative mappings",
+            "First page of mappings",
             "application/json",
         ),
     ];

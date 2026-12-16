@@ -205,7 +205,7 @@ const renderWarnings = (body: HTMLElement, data: JsonRecord | null): void => {
   const warnings = Array.isArray(data?.warnings) ? data.warnings : [];
   for (const warning of warnings) {
     if (typeof warning !== "string") continue;
-    const advisory = text("div", `Advisory: ${warning}`, "advisory");
+    const advisory = text("div", `Note: ${warning}`, "advisory");
     advisory.setAttribute("role", "note");
     body.append(advisory);
   }

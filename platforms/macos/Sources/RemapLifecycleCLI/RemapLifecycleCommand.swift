@@ -95,6 +95,10 @@ enum RemapLifecycleCLIOutput {
     static func dnsLine(_ status: MacOSInstallerStatus) -> String {
         let dns = status.dns
         if dns.active {
+            if let held = status.dnsHeld {
+                // On, but bypassed: never a green line (ADR-0044).
+                return "on, but macOS is not using it: \(plain(held.meaning)) (\(held.reasonCode))"
+            }
             return "active (\(dns.effectiveRemapServiceCount) effective service(s))"
         }
         if dns.configuredServiceCount > 0 {

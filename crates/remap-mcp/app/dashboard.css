@@ -91,7 +91,6 @@ button { font: inherit; }
 .arrow { color: var(--accent); text-align: center; }
 .pill { padding: 3px 8px; border-radius: var(--border-radius-full, 999px); background: var(--soft); color: var(--accent); font-size: 12px; }
 .pill.off { background: transparent; color: var(--muted); border: 1px solid var(--line); }
-footer { color: var(--muted); font-size: 12px; margin-top: 14px; }
 .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 620px) {
   :root { --shell-space: 14px; }
