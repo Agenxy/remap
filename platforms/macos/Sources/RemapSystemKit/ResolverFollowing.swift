@@ -201,6 +201,16 @@ extension NativeResolverConfigurator {
         guard restoredByRemap else {
             throw ResolverDeferral.resolverHeldElsewhere
         }
+        // Only lost configurations to put back: install directly (ADR-0044).
+        let onlyLost = try record.payload.services.allSatisfy { service in
+            guard let current = snapshot.service(service.serviceID) else { return false }
+            return try holdsInstalledConfiguration(current, record: service)
+                || (holdsNoChoice(current) && !holdsPriorConfiguration(current, record: service))
+        }
+        if onlyLost {
+            try reinstallActive(record: record)
+            return
+        }
         try restoreOrdinaryDNS(retainPreparedRecord: true)
         _ = try commitPrepared()
     }

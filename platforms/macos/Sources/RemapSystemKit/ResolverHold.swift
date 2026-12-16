@@ -61,8 +61,13 @@ extension NativeResolverConfigurator {
         if try owned.contains(where: { try lostRemapsConfiguration($0.current, record: $0.record) }) {
             return .reclaiming
         }
-        // With no resolver at all, the Mac is offline or between networks.
+        // With no resolver at all, the Mac is offline or between networks;
+        // with another service carrying DNS, Remap hands over to it.
         guard !snapshot.globalServers.isEmpty else { return .following }
+        if case let .service(carrier) = resolverCarrier(snapshot),
+           !record.payload.services.contains(where: { $0.serviceID == carrier }) {
+            return .following
+        }
         if try owned.allSatisfy({ try holdsInstalledConfiguration($0.current, record: $0.record) }) {
             // Remap's configuration is in place and another resolver wins
             // over it; reasserting refuses to fight it (ADR-0036).

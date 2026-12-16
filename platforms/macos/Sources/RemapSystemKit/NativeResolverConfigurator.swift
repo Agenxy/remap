@@ -231,6 +231,32 @@ struct NativeResolverConfigurator: Sendable {
         }
     }
 
+    /// Points an active record's services at Remap again where its
+    /// configuration was lost and nothing anyone chose replaced it, in one
+    /// compare-and-set commit and without passing through the prior state,
+    /// which another resolver could keep from ever verifying. When the
+    /// commit applies but another resolver still wins over it, the record
+    /// stays active over Remap's configuration and the deferral says so: the
+    /// next pass writes nothing (ADR-0036, ADR-0044).
+    func reinstallActive(record: ActivationRecord) throws {
+        let services = record.payload.services
+        try network.preflightLoopback(ownerUID: record.payload.ownerUID)
+        try network.commit(installation(services: services, snapshot: network.snapshot()))
+        do {
+            try awaitConfiguration { current in
+                try installationApplied(services: services, snapshot: current)
+            }
+        } catch {
+            let snapshot = try network.snapshot()
+            let installed = try services.allSatisfy { service in
+                guard let current = snapshot.service(service.serviceID) else { return false }
+                return try holdsInstalledConfiguration(current, record: service)
+            }
+            guard installed else { throw error }
+            throw ResolverDeferral.resolverHeldElsewhere
+        }
+    }
+
     /// Restores every owned service that still holds Remap's configuration,
     /// refusing all restoration when any owned service was changed by the
     /// user, then retains the activation as prepared or removes it.
@@ -404,7 +430,10 @@ struct NativeResolverConfigurator: Sendable {
                     enabled: true
                 )
             }
-            return installed ? restoration(service, from: current) : nil
+            // A leaving service gets its prior state back, from Remap's
+            // configuration or from nothing anyone chose (ADR-0044).
+            let lost = try holdsNoChoice(current) && !holdsPriorConfiguration(current, record: service)
+            return installed || lost ? restoration(service, from: current) : nil
         }
     }
 

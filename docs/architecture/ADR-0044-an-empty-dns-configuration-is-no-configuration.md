@@ -39,25 +39,35 @@ the network's own servers for both, so there is no difference to protect. A
 server address, search domain, port or any other value is a choice someone
 made, and never matches.
 
-### Nothing anyone chose is not another agent's choice
+### A lost configuration is put back
 
-On a service Remap owns, no configuration, or one that names nothing, means
-Remap's configuration was lost and nothing replaced it. Whatever the prior
-state was, Remap treats it like its own restore:
+On a service Remap owns, no configuration, or one that names nothing, is
+indistinguishable from Remap's configuration having been lost with nothing
+put in its place. Remap treats it that way, whatever the prior state was:
 
-- Under an active record, the existing path commits Remap's configuration
-  again (ADR-0036, "Remap's own restore under an active record"). The write
-  replaces only that empty value, and it is compare-and-set like every other.
-- Deactivating restores the captured prior configuration over it, so an
-  owner who had servers of their own before Remap gets them back.
+- Under an active record, reconciliation points the service at Remap again
+  in one compare-and-set commit, straight from the empty value, never
+  through the prior state. If another resolver, such as a VPN's, still wins
+  over Remap's configuration once it is in place, the record stays active
+  over it and Remap defers as `E_RESOLVER_HELD_ELSEWHERE`. The next pass
+  writes nothing.
+- Deactivating, and handing over to another service, restore the captured
+  prior configuration over it. An owner who had servers of their own before
+  Remap gets them back.
 
 So the macOS upgrade's migration no longer stops Remap, whether the owner's
-prior DNS was empty or their own servers. A real foreign choice, any value
-that names something, is still deferred to and never overwritten.
+prior DNS was empty or their own servers. Any value that names something is
+still another agent's choice, deferred to and never overwritten. So is a
+disabled DNS protocol.
 
-The owner who clears the DNS servers in System Settings while Remap is on
-gets the same answer: Remap takes the resolver back. Turning Remap DNS off is
-`remap-system deactivate`, as before.
+The cost is that a deliberate clear looks the same as a lost configuration.
+An owner who clears the DNS servers in System Settings while Remap is on, or
+runs `networksetup -setdnsservers Wi-Fi empty`, gets Remap back, and
+deactivating afterwards restores the servers they had before Remap. Turning
+Remap DNS off is `remap-system deactivate`, as before. An agent that empties
+the service again on every change would cost one write each time. That was
+already true for an owner whose prior state was empty, and no such agent is
+known.
 
 ### An activation that macOS bypasses is never reported as healthy
 

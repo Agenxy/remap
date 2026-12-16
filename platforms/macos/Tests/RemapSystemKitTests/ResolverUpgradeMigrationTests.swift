@@ -120,3 +120,30 @@ func statusDoesNotPromiseAReclaimWhileAnotherResolverWinsOverRemaps() throws {
     let asleepRecord = try #require(asleep.store.current)
     #expect(try asleep.configurator.hold(record: asleepRecord) == .following)
 }
+
+// A VPN holds the resolver while Wi-Fi's DNS is emptied: Remap puts its own
+// configuration back once, never passes through the owner's servers, and
+// then waits for the VPN without writing again.
+@Test
+func anEmptiedServiceUnderAVPNIsReinstalledOnceAndThenWaitedOut() async throws {
+    let mac = try ActivatedMac(priorServers: ["1.1.1.1"])
+    try mac.network.userSets(wifi, servers: [])
+    mac.network.update { $0.unattributedGlobal = ["100.100.100.100"] }
+    let reconciler = mac.supervisingReconciler()
+
+    await #expect(throws: ResolverDeferral.resolverHeldElsewhere) { try await reconciler.reconcile() }
+    #expect(mac.network.commitCount == 1)
+    #expect(try mac.network.loopbackServiceIDs() == [wifi])
+    for _ in 0 ..< 5 {
+        await #expect(throws: ResolverDeferral.resolverHeldElsewhere) { try await reconciler.reconcile() }
+    }
+    #expect(mac.network.commitCount == 1)
+    let record = try #require(mac.store.current)
+    #expect(record.payload.phase == .active)
+    #expect(try mac.configurator.hold(record: record) == .deferred(.resolverHeldElsewhere, serviceName: nil))
+
+    mac.network.update { $0.unattributedGlobal = nil }
+    try await reconciler.reconcile()
+    #expect(try mac.network.snapshot().globalServers == [loopbackResolver])
+    #expect(mac.network.commitCount == 1)
+}
