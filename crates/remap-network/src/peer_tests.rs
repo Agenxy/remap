@@ -250,6 +250,62 @@ async fn a_refresh_that_cannot_reach_supgang_keeps_the_record() {
     assert!(matches!(kept, Lookup::Stale(_)));
 }
 
+fn supgang_error(code: Option<&str>, message: &str) -> Vec<u8> {
+    let code = code.map_or(String::new(), |code| format!(r#","code":"{code}""#));
+    format!(r#"{{"schema":"supgang.error/v1","status":"error","error":"{message}"{code}}}"#)
+        .into_bytes()
+}
+
+// Supgang reports its own trouble, busy, unresponsive or misconfigured, in
+// the same error envelope as a refusal. That says nothing about the peer,
+// so the signed record is kept; only an answer about the peer drops it.
+#[tokio::test(start_paused = true)]
+async fn a_busy_or_broken_local_supgang_keeps_the_record() {
+    let local = [
+        supgang_error(
+            None,
+            "the local Supgang service did not answer within 5 s; this computer may be heavily loaded",
+        ),
+        supgang_error(None, "local control socket operation failed"),
+        supgang_error(
+            None,
+            "the local Supgang service has too many pending changes; retry shortly",
+        ),
+        supgang_error(None, "local control state directory failed validation"),
+        supgang_error(Some("service_busy"), "anything"),
+        supgang_error(Some("service_unresponsive"), "anything"),
+        supgang_error(Some("service_unavailable"), "anything"),
+        supgang_error(Some("local_state_invalid"), "anything"),
+    ];
+    for answer in local {
+        let text = String::from_utf8_lossy(&answer).into_owned();
+        assert!(
+            matches!(refresh_answered(Ok(answer)).await, Lookup::Stale(_)),
+            "a local fault dropped the record: {text}"
+        );
+    }
+    let about_the_peer = [
+        supgang_error(None, "no known peer significantly matches pro"),
+        supgang_error(
+            Some("peer_revoked"),
+            "the local Supgang service did not answer",
+        ),
+        supgang_error(Some("peer_unknown"), "anything"),
+        supgang_error(
+            Some("a_code_this_remap_does_not_know"),
+            "the local Supgang service did not answer",
+        ),
+    ];
+    for answer in about_the_peer {
+        let text = String::from_utf8_lossy(&answer).into_owned();
+        assert_eq!(
+            refresh_answered(Ok(answer)).await,
+            Lookup::Missing,
+            "an answer about the peer kept the record: {text}"
+        );
+    }
+}
+
 // A service the record does not list is asked about again; a refusal then
 // drops the record, exactly as a refresh's refusal does.
 #[tokio::test(start_paused = true)]

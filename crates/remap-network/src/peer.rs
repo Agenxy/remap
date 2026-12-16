@@ -437,6 +437,9 @@ struct ResolveEnvelope {
     status: String,
     #[serde(default)]
     error: String,
+    /// The stable error code, from Supgang releases that send one.
+    #[serde(default)]
+    code: String,
     #[serde(default)]
     node_id: String,
     expires_at: Option<u64>,
@@ -522,7 +525,11 @@ fn current_record(
     let envelope: ResolveEnvelope = serde_json::from_slice(output)
         .map_err(|error| PeerResolveError::Malformed(error.to_string()))?;
     if envelope.status == "error" {
-        return Err(PeerResolveError::Refused(envelope.error));
+        return Err(if local_fault(&envelope.code, &envelope.error) {
+            PeerResolveError::Unavailable(envelope.error)
+        } else {
+            PeerResolveError::Refused(envelope.error)
+        });
     }
     if envelope.schema != RESOLVE_SCHEMA {
         return Err(PeerResolveError::Schema(envelope.schema));
@@ -542,6 +549,36 @@ fn current_record(
     let node_id = decode_pin(&envelope.node_id)
         .ok_or_else(|| PeerResolveError::Malformed("the node id is not 64 hex digits".into()))?;
     Ok((envelope, node_id, expires_at))
+}
+
+/// Error codes that describe this computer's Supgang service, not the peer:
+/// a busy or unreachable Supgang says nothing about whether the peer's
+/// signed record still holds, so the record is kept (ADR-0042).
+const LOCAL_FAULT_CODES: [&str; 4] = [
+    "service_unresponsive",
+    "service_busy",
+    "service_unavailable",
+    "local_state_invalid",
+];
+
+/// The same faults as Supgang words them, for releases that send no code.
+const LOCAL_FAULT_MESSAGES: [&str; 4] = [
+    "the local Supgang service did not answer",
+    "local control socket operation failed",
+    "the local Supgang service has too many pending changes",
+    "local control state directory failed validation",
+];
+
+/// Whether a Supgang error is about this computer's Supgang rather than the
+/// peer. A code decides when there is one; an unknown code is about the
+/// peer, so a refusal is never mistaken for a local fault.
+fn local_fault(code: &str, message: &str) -> bool {
+    if !code.is_empty() {
+        return LOCAL_FAULT_CODES.contains(&code);
+    }
+    LOCAL_FAULT_MESSAGES
+        .iter()
+        .any(|prefix| message.starts_with(prefix))
 }
 
 /// The host of a Supgang candidate `host:port`; the port is Supgang's own.

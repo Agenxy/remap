@@ -46,8 +46,14 @@ as valid for hours was already in hand.
    does not list (6).
 4. **A refresh keeps or drops the record by what Supgang said.** If Supgang
    was slow, could not be run, or exited without an envelope
-   (`Unavailable`), the stale record is kept: nothing contradicted it. If
-   Supgang refused the peer, or answered with something that is not a
+   (`Unavailable`), the stale record is kept: nothing contradicted it. So is
+   an error envelope about this computer's own Supgang rather than the
+   peer: Supgang reports a busy, unresponsive or misconfigured local service
+   in the same `status:"error"` envelope as a refusal. Its stable `code`
+   decides where Supgang sends one (`service_unresponsive`, `service_busy`,
+   `service_unavailable`, `local_state_invalid`); an unknown code counts as
+   being about the peer. Without a code, the messages Supgang uses for those
+   faults decide. If Supgang refused the peer, or answered with something that is not a
    current record, the record is dropped, and the next request waits for a
    fresh answer. The same rule applies to every lookup of Supgang: the
    background refresh, the first lookup of a peer, and the lookup in (6).
