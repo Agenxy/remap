@@ -315,8 +315,11 @@ struct NativeResolverConfigurator: Sendable {
             throw ResolverError.configurationConflict(conflicts.sorted())
         }
         let changes = try services.compactMap { service -> ServiceConfigurationChange? in
+            // Remap's configuration, or nothing anyone chose where it was
+            // lost, goes back to the captured prior state (ADR-0044).
             guard let current = snapshot.service(service.serviceID),
                   try holdsInstalledConfiguration(current, record: service)
+                  || (holdsNoChoice(current) && !holdsPriorConfiguration(current, record: service))
             else {
                 return nil
             }
@@ -441,7 +444,7 @@ struct NativeResolverConfigurator: Sendable {
             guard let current = snapshot.service(service.serviceID) else { return nil }
             let installed = try holdsInstalledConfiguration(current, record: service)
             let prior = try holdsPriorConfiguration(current, record: service)
-            return installed || prior ? nil : service.serviceID
+            return try installed || prior || holdsNoChoice(current) ? nil : service.serviceID
         }
     }
 

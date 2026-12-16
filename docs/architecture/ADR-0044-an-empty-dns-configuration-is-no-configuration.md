@@ -39,13 +39,21 @@ the network's own servers for both, so there is no difference to protect. A
 server address, search domain, port or any other value is a choice someone
 made, and never matches.
 
-So the upgrade's migration leaves the service at its prior state as far as
-Remap can tell. That is the state Remap's own restore produces. Under an
-active record, the existing path commits Remap's configuration again
-(ADR-0036, "Remap's own restore under an active record"). The write replaces
-only an empty list and Remap's own state, and it is compare-and-set like
-every other. Deactivating after such a migration succeeds and leaves the
-empty list in place.
+### Nothing anyone chose is not another agent's choice
+
+On a service Remap owns, no configuration, or one that names nothing, means
+Remap's configuration was lost and nothing replaced it. Whatever the prior
+state was, Remap treats it like its own restore:
+
+- Under an active record, the existing path commits Remap's configuration
+  again (ADR-0036, "Remap's own restore under an active record"). The write
+  replaces only that empty value, and it is compare-and-set like every other.
+- Deactivating restores the captured prior configuration over it, so an
+  owner who had servers of their own before Remap gets them back.
+
+So the macOS upgrade's migration no longer stops Remap, whether the owner's
+prior DNS was empty or their own servers. A real foreign choice, any value
+that names something, is still deferred to and never overwritten.
 
 The owner who clears the DNS servers in System Settings while Remap is on
 gets the same answer: Remap takes the resolver back. Turning Remap DNS off is
@@ -61,8 +69,15 @@ Status reads, without writing, why macOS does not use an active record:
   Remap back.
 - `E_RESOLVER_HELD_ELSEWHERE`: another app, such as a VPN, holds the
   resolver. Remap answers again when it lets go.
-- `E_RESOLVER_RECLAIMING`: nothing holds the resolver against Remap, and the
-  supervisor takes it back on its next pass.
+- `E_RESOLVER_RECLAIMING`: Remap's configuration was lost and nothing
+  replaced it; the supervisor takes it back on its next pass.
+- `E_RESOLVER_FOLLOWING`: the network is changing, as when it sleeps,
+  rejoins, or moves to another service, and Remap follows when it settles.
+
+The reading makes the same decisions reconciliation makes. Where Remap's
+configuration is in place and another resolver still wins, which
+reconciliation refuses to fight, status says `E_RESOLVER_HELD_ELSEWHERE`,
+never that Remap is taking DNS back.
 
 `remap system status` shows `DNS: on, but macOS is not using it: …` with the
 reason and its code, in place of `active`. `remap-system status` changes its
@@ -76,11 +91,13 @@ whenever the network does.
 
 ## Consequences
 
-- An OS upgrade that empties a service's DNS no longer stops Remap. It is
-  reasserted within one supervisor pass.
+- An OS upgrade that empties or removes a service's DNS no longer stops
+  Remap, whatever the prior state. It is reasserted within one supervisor
+  pass, and deactivating afterwards restores the prior state.
 - A real foreign change is still left alone, and now says so in status.
 - Regression tests reproduce MacMarine's before and after pair exactly, and
-  fail without this change.
+  the same migration over an owner's own servers. Both fail without this
+  change.
 - Still to do: the MCP `remap_status` and the doctor come from `remapd`, which
   does not yet receive this reading from the root supervisor. A deferral that
   lasts while mappings exist should also raise a notification for the owner.

@@ -105,6 +105,17 @@ func namesNothing(_ configuration: Data) throws -> Bool {
     }
 }
 
+/// Whether a service has no DNS servers anyone chose: no configuration, or
+/// one that names nothing. On a service Remap owns, that means Remap's
+/// configuration was lost, as a macOS upgrade's migration loses it, and
+/// nothing replaced it, so Remap may write over it whatever the prior state
+/// was (ADR-0044).
+func holdsNoChoice(_ service: ObservedNetworkService) throws -> Bool {
+    guard service.enabled else { return false }
+    guard let configuration = service.configuration else { return true }
+    return try namesNothing(configuration)
+}
+
 func holdsInstalledConfiguration(
     _ service: ObservedNetworkService,
     record: DNSServiceRecord

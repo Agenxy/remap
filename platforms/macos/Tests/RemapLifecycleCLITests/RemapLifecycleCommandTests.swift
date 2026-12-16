@@ -166,12 +166,12 @@ func systemStatusNeverCallsABypassedActivationActive() throws {
     let json = #"""
     {"schemaVersion":1,"generations":[],"transactions":[],"services":[],\#
     "dns":{"active":true,"configuredServiceCount":1,"effectiveRemapServiceCount":0},\#
-    "dnsHeld":{"reasonCode":"E_RESOLVER_DNS_CHANGED_ELSEWHERE","meaning":"another app or setting changed \#
-    Wi-Fi's DNS servers. Remap answers again when they are removed in System Settings › Network"}}
+    "dnsHeld":{"reasonCode":"E_RESOLVER_DNS_CHANGED_ELSEWHERE","meaning":"another app or setting chose other \#
+    DNS servers for Wi-Fi. Remap answers again when they are removed in System Settings › Network"}}
     """#
     let status = try JSONDecoder().decode(MacOSInstallerStatus.self, from: Data(json.utf8))
     let line = RemapLifecycleCLIOutput.dnsLine(status)
-    #expect(line.hasPrefix("on, but macOS is not using it: another app or setting changed Wi-Fi's DNS servers."))
+    #expect(line.hasPrefix("on, but macOS is not using it: another app or setting chose other DNS servers for Wi-Fi."))
     #expect(line.hasSuffix("System Settings › Network (E_RESOLVER_DNS_CHANGED_ELSEWHERE)"))
     #expect(!line.contains("active ("))
 }

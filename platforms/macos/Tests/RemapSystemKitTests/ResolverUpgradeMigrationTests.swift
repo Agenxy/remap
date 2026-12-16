@@ -82,3 +82,41 @@ func statusNamesWhyMacOSIsNotUsingAnActiveRecord() throws {
     #expect(mac.network.commitCount == 0)
     #expect(held.network.commitCount == 0)
 }
+
+// The same migration on a Mac whose owner had set servers of their own before
+// Remap: the empty list is still nothing anyone chose, so Remap takes DNS
+// back, and turning Remap off puts the owner's servers back.
+@Test
+func anUpgradeThatEmptiesAServiceWithTheOwnersOwnServersIsRearmedToo() async throws {
+    let mac = try ActivatedMac(priorServers: ["1.1.1.1"])
+    try mac.network.userSets(wifi, servers: [])
+    let run = SupervisedMac(mac)
+
+    try await eventually { (try? mac.network.loopbackServiceIDs()) == [wifi] }
+    try await eventually { run.states().last == .ready }
+    await run.stop()
+    #expect(!run.states().contains(.deferred(code: "E_RESOLVER_DNS_CHANGED_ELSEWHERE")))
+    #expect(try mac.network.snapshot().globalServers == [loopbackResolver])
+
+    try mac.network.userSets(wifi, servers: [])
+    try mac.configurator.restoreOrdinaryDNS(retainPreparedRecord: false)
+    let restored = try #require(mac.network.service(wifi)?.persisted)
+    #expect(try serverAddresses(from: PropertyLists.decode(restored)) == ["1.1.1.1"])
+    #expect(mac.store.current == nil)
+}
+
+@Test
+func statusDoesNotPromiseAReclaimWhileAnotherResolverWinsOverRemaps() throws {
+    // A VPN's resolver that no configured service accounts for, with
+    // Remap's configuration in place: reasserting would refuse to fight it.
+    let mac = try ActivatedMac()
+    mac.network.update { $0.unattributedGlobal = ["100.100.100.100"] }
+    let record = try #require(mac.store.current)
+    #expect(try mac.configurator.hold(record: record) == .deferred(.resolverHeldElsewhere, serviceName: nil))
+
+    // Wi-Fi is down and nothing else carries DNS: Remap follows when it settles.
+    let asleep = try ActivatedMac()
+    asleep.network.setUp(wifi, false)
+    let asleepRecord = try #require(asleep.store.current)
+    #expect(try asleep.configurator.hold(record: asleepRecord) == .following)
+}

@@ -149,7 +149,9 @@ extension NativeResolverConfigurator {
             return nil
         }
         let installed = try holdsInstalledConfiguration(current, record: owned)
-        if !installed, try !holdsPriorConfiguration(current, record: owned) {
+        // Nothing anyone chose where Remap's configuration was lost is not
+        // another agent's choice: reconciliation takes it back (ADR-0044).
+        if !installed, try !holdsPriorConfiguration(current, record: owned), try !holdsNoChoice(current) {
             return .deferred(
                 .dnsChangedElsewhere(serviceID: owned.serviceID),
                 adopted: adoptedPlan(snapshot: snapshot, serviceID: owned.serviceID)
@@ -194,14 +196,21 @@ extension NativeResolverConfigurator {
         guard snapshot.globalServers != [loopbackResolver] else { return }
         let restoredByRemap = try record.payload.services.contains { service in
             guard let current = snapshot.service(service.serviceID) else { return false }
-            return try holdsPriorConfiguration(current, record: service)
-                && !holdsInstalledConfiguration(current, record: service)
+            return try lostRemapsConfiguration(current, record: service)
         }
         guard restoredByRemap else {
             throw ResolverDeferral.resolverHeldElsewhere
         }
         try restoreOrdinaryDNS(retainPreparedRecord: true)
         _ = try commitPrepared()
+    }
+
+    /// Whether an owned service no longer holds Remap's configuration and
+    /// holds only Remap's own restore or nothing anyone chose, so committing
+    /// again writes over nothing but Remap's state.
+    func lostRemapsConfiguration(_ current: ObservedNetworkService, record: DNSServiceRecord) throws -> Bool {
+        guard try !holdsInstalledConfiguration(current, record: record) else { return false }
+        return try holdsPriorConfiguration(current, record: record) || holdsNoChoice(current)
     }
 
     /// After a commit whose verification failed, whether Remap's
