@@ -4,7 +4,7 @@ Remap follows semantic versioning while the public interfaces are still young.
 Every release keeps source installation, signed distribution, and supported
 platform claims separate.
 
-## Unreleased
+## 0.2.2 - 2026-12-16
 
 - A macOS upgrade that empties a network's DNS servers no longer stops Remap.
   macOS 27.4 changed Wi-Fi's servers from Remap's to an empty list. Remap
