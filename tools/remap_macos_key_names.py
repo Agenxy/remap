@@ -132,7 +132,7 @@ def name_key_after_identity(
 def headless_notice(finding: str) -> str:
     """Why a key was not renamed where nobody can approve it, and how to do it."""
     return (
-        f"{finding} Renaming that needs your approval in a macOS dialog, which "
+        f"{finding} Renaming it needs your approval in a macOS dialog, which "
         + f"nobody can give while {HEADLESS_VARIABLE} is set. Run "
         + "`make name-signing-keys` in an interactive terminal on this Mac, with "
         + f"{HEADLESS_VARIABLE} unset, and approve the dialog."
