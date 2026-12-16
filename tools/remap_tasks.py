@@ -47,7 +47,7 @@ from tools.remap_macos_install import (
     verify_generated_package_contract,
 )
 from tools.remap_macos_install import uninstall as uninstall_macos
-from tools.remap_macos_key_names import name_all_keys
+from tools.remap_macos_key_inventory import name_all_keys
 from tools.remap_macos_portable_package import PortablePackage
 from tools.remap_macos_portable_package import build as build_portable_macos_package
 from tools.remap_macos_release_installer_signing import (
@@ -120,6 +120,7 @@ PYTHON_PATHS = (
     "tools/remap_macos_artifact.py",
     "tools/remap_macos_installer_package.py",
     "tools/remap_macos_installer_signing.py",
+    "tools/remap_macos_key_inventory.py",
     "tools/remap_macos_key_names.py",
     "tools/remap_macos_signing.py",
     "tools/remap_macos_native_setup.py",
@@ -426,14 +427,19 @@ def task_name_signing_keys() -> None:
     """Name every Remap signing key in the login keychain after its identity (ADR-0043).
 
     The build does this for each identity it resolves; this does it for all of them at
-    once, including a key no build resolves any more. A key already named is left alone.
+    once, including a key no build resolves any more. A key already named is left alone,
+    and a key that is not provably Remap's is refused, never renamed.
     """
     require_macos()
-    renamed = name_all_keys(login_keychain(), headless=headless_trust())
-    if renamed:
-        print("Named after their identities: " + ", ".join(renamed))
-    else:
+    report = name_all_keys(login_keychain(), headless=headless_trust())
+    for notice in report.skipped:
+        print(notice, file=sys.stderr)
+    if report.renamed:
+        print("Named after their identities: " + ", ".join(report.renamed))
+    elif not report.refused:
         print("Every Remap signing key is already named after its identity.")
+    if report.refused:
+        raise RuntimeError("\n".join(report.refused))
 
 
 def build_package(signing: PackageSigning) -> PortablePackage:

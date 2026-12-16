@@ -39,15 +39,17 @@ with the login keychain password.
 ### A compiled helper renames the key, only when a name differs
 
 A new Swift executable, `remap-signing-keys` (`RemapSigningKeys`), takes a
-keychain, an identity name and the SHA-1 or SHA-256 of the identity's
-certificate. Following ADR-0034 it embeds an Info.plist, with identifier
+keychain, an identity name and the SHA-256 of the identity's certificate. It
+accepts no SHA-1: every caller already holds the SHA-256. Following ADR-0034 it embeds an Info.plist, with identifier
 `org.agenxy.Remap.signing-keys` and the name "Remap Signing Keys", so that is
 what its one dialog names.
 
 - `check` reads the key's label and every access control list entry's prompt
-  name. It exits 0 when all of them are the identity's name and 3 when any
-  differs. It writes nothing, and reading raises no dialog (measured on a
-  scratch keychain).
+  name. It exits 0 when all of them are the identity's name, 4 when only the
+  label differs, and 3 when a prompt name differs. It writes nothing, and
+  reading raises no dialog (measured on a scratch keychain). Its report says
+  which name is which: the label in Keychain Access, and the name macOS
+  dialogs show.
 - `name` does what `check` does, then renames only what differs. It calls
   `SecKeychainItemSetAccess` only when an entry's name differs, because that
   call is what macOS asks the owner about. The label is changed with
@@ -61,7 +63,9 @@ never rewritten. Each renamed entry keeps its trusted applications and prompt
 selector exactly as read.
 
 The helper renames a key only after it finds exactly one identity in that
-keychain whose certificate has the given digest. The certificate's subject
+keychain whose certificate has the given digest. It compares every identity in
+the keychain by digest, however many there are, so a full keychain cannot make
+the check fail. The certificate's subject
 summary must equal the given name, and the name must be a short printable
 "Remap …" name. The decision logic, `SigningKeyNamePlan`, is a pure function
 with unit tests and needs no keychain.
@@ -86,16 +90,47 @@ identity:
   identity is proven to match its pinned certificate
 
 The tool runs `check` first. A key that is already named costs one read and no
-prompt. For a misnamed key, the build prints what is wrong and what macOS is
-about to ask, then runs `name`. An unanswered dialog fails after two minutes
-with how to resume, as trust prompts already do. Where nobody can answer a
-dialog (`REMAP_HEADLESS_TRUST=1`), a misnamed key fails the build with the
-command to run at the Mac; it never waits on a dialog. Keys created there are
-imported from a named file, so they are already named.
+prompt. A key whose label alone differs is relabelled at once and silently,
+headless or not, because relabelling raises no dialog. For a key whose prompt
+name differs, the build prints what is wrong and what macOS is about to ask,
+then runs `name`. Where nobody can answer a dialog (`REMAP_HEADLESS_TRUST=1`),
+it never runs `name` for such a key; it says to run `make name-signing-keys`
+in an interactive terminal on the Mac with `REMAP_HEADLESS_TRUST` unset. Keys
+created there are imported from a named file, so they are already named.
+
+### Naming never blocks signing
+
+A key's name only changes what Keychain Access and macOS dialogs show. Signing
+works the same whatever the key is called, so the build never fails because of
+it. If the helper cannot be built, `check` cannot inspect the key, `check` does
+not finish within 30 seconds, nobody is there to approve a rename, or the
+owner does not approve one within two minutes, the build prints a warning that
+says what happened and signs with the key as it is.
+
+### `make name-signing-keys` selects each key by certificate, never by name
 
 `make name-signing-keys` repairs every Remap identity's key in the login
 keychain at once, including "Remap Local Codesign", which no build resolves any
-more.
+more. A name proves nothing, since anyone can create an identity called
+"Remap Release Installer", and renaming its key would make it look like
+Remap's. So `tools/remap_macos_key_inventory.py` selects each key the way the
+build selects its identity:
+
+- "Remap Release Installer" only if its certificate is the one pinned at
+  `docs/release/remap-release-installer.pem`, compared by digest. The helper is
+  given the pinned certificate's SHA-256, never the digest of whatever
+  identity carries the name.
+- "Remap Build Signing" and "Remap Local Installer" only if their own
+  resolvers (`resolve_identity` in `tools/remap_macos_signing.py` and
+  `tools/remap_macos_installer_signing.py`) accept them. "Remap Local
+  Codesign" uses the code-signing resolver under its former name. An identity
+  macOS does not consider usable is reported and left alone.
+- A name that more than one identity in the keychain carries, valid or not, is
+  refused, and none of those keys is renamed.
+
+The task names every key it can select, then fails with a message for each one
+it refused or could not rename. Unlike the build, its whole purpose is the
+names, so it reports failure.
 
 ## Consequences
 
@@ -104,6 +139,8 @@ more.
   identity, and later builds change nothing.
 - The pinned release key and its certificate are unchanged. Only the label and
   the prompt names change.
+- A build never fails because of a key's name. The cost is that a misnamed key
+  can survive a headless build; the warning says how to fix it.
 - The helper is a build tool. No package carries it, so it is not in
   `PRODUCT_IDENTIFIERS`, and the product identity test holds it to its
   identifier separately.

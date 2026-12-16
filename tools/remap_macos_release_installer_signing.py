@@ -175,12 +175,20 @@ def verify_package_signature(package: Path, pinned_certificate: Path) -> None:
 
 def certificate_sha256(pinned_certificate: Path) -> str:
     """Return the digest of one safe PEM-encoded Installer certificate."""
+    return certificate_digests(pinned_certificate)[1]
+
+
+def certificate_digests(pinned_certificate: Path) -> tuple[str, str]:
+    """Return the SHA-1 and SHA-256 of one safe PEM-encoded Installer certificate."""
     if not pinned_certificate.is_file() or pinned_certificate.is_symlink():
         raise RuntimeError("the pinned release Installer certificate is unsafe")
     pinned_der = bytes(
         ssl.PEM_cert_to_DER_cert(pinned_certificate.read_text(encoding="ascii"))
     )
-    return hashlib.sha256(pinned_der).hexdigest().upper()
+    return (
+        hashlib.sha1(pinned_der).hexdigest().upper(),
+        hashlib.sha256(pinned_der).hexdigest().upper(),
+    )
 
 
 def _verify_package_signature(package: Path, *, expected_sha256: str) -> None:

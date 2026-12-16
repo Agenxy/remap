@@ -25,7 +25,10 @@ platform claims separate.
   imported by older builds were called "stdin" in those dialogs. The build now
   renames such a key the next time it signs with it. macOS asks once for your
   login keychain password, and a key that is already named is left alone.
-  `make name-signing-keys` renames them all at once (ADR-0043).
+  A key's name never stops a build: if it cannot be checked or renamed, the
+  build says so and signs anyway. `make name-signing-keys` renames them all at
+  once, and only keys that are provably Remap's: the release key must match its
+  pinned certificate (ADR-0043).
 
 ## 0.2.1 - 2026-11-28
 

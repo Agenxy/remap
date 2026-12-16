@@ -88,43 +88,77 @@ struct SigningKeyNamePlanTests {
 
     @Test("the report names what the owner sees today, without the data entries")
     func currentNames() {
-        let names = SigningKeyNamePlan.currentNames(
-            label: "Imported Private Key",
-            entries: entries(named: "stdin")
-        )
+        let names = SigningKeyNames(label: "Imported Private Key", entries: entries(named: "stdin"))
 
-        #expect(names == ["Imported Private Key", "stdin"])
+        #expect(names == SigningKeyNames(label: "Imported Private Key", entries: [entries(named: "stdin")[0]]))
+        #expect(names.promptNames == ["stdin"])
+        #expect(names.labelClause(past: false) == "is labelled \"Imported Private Key\" in Keychain Access")
+        #expect(names.promptClause(past: false) == "macOS dialogs call it \"stdin\"")
     }
 
-    @Test("check reports a misnamed key, and name reports what it renamed")
-    func outcomes() throws {
-        let plan = SigningKeyNamePlan.plan(
-            name: name,
-            label: "Imported Private Key",
-            entries: entries(named: "stdin")
+    @Test("a missing label and an empty dialog name are said in words")
+    func missingNames() {
+        let blank = KeyAccessEntry(authorizations: [kSecACLAuthorizationSign as String], description: "")
+        let stdin = KeyAccessEntry(authorizations: [kSecACLAuthorizationEncrypt as String], description: "stdin")
+
+        #expect(SigningKeyNames(label: nil, entries: []).labelClause(past: true) == "had no label in Keychain Access")
+        #expect(SigningKeyNames(label: nil, entries: [blank])
+            .promptClause(past: false) == "macOS dialogs give it no name")
+        #expect(
+            SigningKeyNames(label: nil, entries: [stdin, blank]).promptClause(past: true)
+                == "macOS dialogs called it \"stdin\" or gave it no name"
         )
+    }
+
+    @Test("check tells a label-only difference from one that needs the owner's approval")
+    func outcomes() throws {
         let check = try SigningKeysCommand.parse(["check", keychain, name, digest])
         let rename = try SigningKeysCommand.parse(["name", keychain, name, digest])
-        let current = "\"Imported Private Key\", \"stdin\""
+        let stdin = SigningKeyNames(label: "Imported Private Key", entries: entries(named: "stdin"))
+        let labelOnly = SigningKeyNames(label: "Imported Private Key", entries: entries(named: name))
+        let everything = SigningKeyNamePlan(relabel: true, renamedEntries: [0, 1, 2])
+        let label = SigningKeyNamePlan(relabel: true, renamedEntries: [])
 
-        let checked = SigningKeysTool.outcome(
-            check, plan: plan, names: entries(named: "stdin"), label: "Imported Private Key"
-        )
-        let renamed = SigningKeysTool.outcome(
-            rename, plan: plan, names: entries(named: "stdin"), label: "Imported Private Key"
-        )
+        let checked = SigningKeysTool.outcome(check, plan: everything, names: stdin)
+        let relabelled = SigningKeysTool.outcome(check, plan: label, names: labelOnly)
+        let renamed = SigningKeysTool.outcome(rename, plan: everything, names: stdin)
 
-        #expect(checked == .misnamed(current))
+        #expect(checked == .misnamed(stdin))
         #expect(checked.exitCode == 3)
-        #expect(renamed == .renamed(current))
+        #expect(relabelled == .labelDiffers(labelOnly))
+        #expect(relabelled.exitCode == 4)
+        #expect(renamed == .renamed(stdin))
         #expect(renamed.exitCode == 0)
+        let unchanged = SigningKeyNamePlan(relabel: false, renamedEntries: [])
+        #expect(SigningKeysTool.outcome(check, plan: unchanged, names: labelOnly) == .named)
+    }
+
+    @Test("every message is a plain sentence that says which name is which")
+    func messages() {
+        let stdin = SigningKeyNames(label: "Imported Private Key", entries: entries(named: "stdin"))
+        let labelOnly = SigningKeyNames(label: "Imported Private Key", entries: entries(named: name))
+
         #expect(
-            SigningKeysTool.outcome(
-                check,
-                plan: SigningKeyNamePlan(relabel: false, renamedEntries: []),
-                names: [],
-                label: name
-            ) == .named
+            SigningKeysTool.message(.named, name: name)
+                == "The private key of the \"Remap Release Installer\" identity already shows that name "
+                + "in Keychain Access and in macOS dialogs.\n"
+        )
+        #expect(
+            SigningKeysTool.message(.misnamed(stdin), name: name)
+                == "The private key of the \"Remap Release Installer\" identity is labelled "
+                + "\"Imported Private Key\" in Keychain Access, and macOS dialogs call it \"stdin\".\n"
+        )
+        #expect(
+            SigningKeysTool.message(.labelDiffers(labelOnly), name: name)
+                == "The private key of the \"Remap Release Installer\" identity is labelled "
+                + "\"Imported Private Key\" in Keychain Access; macOS dialogs already call it "
+                + "\"Remap Release Installer\".\n"
+        )
+        #expect(
+            SigningKeysTool.message(.renamed(stdin), name: name)
+                == "Renamed the private key of the \"Remap Release Installer\" identity. It was labelled "
+                + "\"Imported Private Key\" in Keychain Access, and macOS dialogs called it \"stdin\". "
+                + "Both now show \"Remap Release Installer\".\n"
         )
     }
 }
@@ -134,14 +168,13 @@ private let digest = String(repeating: "A", count: 64)
 
 @Suite("Signing keys command")
 struct SigningKeysCommandTests {
-    @Test("parses both actions with a SHA-1 or SHA-256 digest")
+    @Test("parses both actions with a SHA-256 digest")
     func parses() throws {
         let command = try SigningKeysCommand.parse(["name", keychain, name, digest])
-        let sha1 = String(repeating: "0", count: 40)
 
         #expect(command.action == .name)
         #expect(command.identityName == name)
-        #expect(try SigningKeysCommand.parse(["check", keychain, name, sha1]).action == .check)
+        #expect(try SigningKeysCommand.parse(["check", keychain, name, digest]).action == .check)
     }
 
     @Test("refuses anything that is not a Remap identity before touching the keychain")
@@ -156,6 +189,7 @@ struct SigningKeysCommandTests {
             ["name", keychain, "Remap " + String(repeating: "x", count: 64), digest],
             ["name", keychain, name, String(repeating: "a", count: 64)],
             ["name", keychain, name, String(repeating: "A", count: 63)],
+            ["name", keychain, name, String(repeating: "A", count: 40)],
             ["name", keychain, name, digest, "extra"]
         ]
         for arguments in invalid {

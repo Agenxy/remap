@@ -18,8 +18,6 @@ struct KeychainSigningKey {
     let entries: [SecACL]
     let names: [KeyAccessEntry]
 
-    private static let maximumIdentities = 64
-
     static func open(_ command: SigningKeysCommand) throws -> Self {
         let keychain = try openKeychain(command.keychainPath)
         let identity = try identity(in: keychain, command: command)
@@ -156,24 +154,25 @@ struct KeychainSigningKey {
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw SigningKeysError.keychain("list the keychain's identities", status)
         }
-        let identities = (result as? [SecIdentity]) ?? []
-        guard identities.count <= maximumIdentities else {
-            throw SigningKeysError.identity("the keychain holds more identities than Remap will inspect")
-        }
-        let matching = try identities.filter { identity in
-            try digest(of: certificate(identity), length: command.certificateDigest.utf8.count)
-                == command.certificateDigest
+        // Every identity is compared by digest, however many the keychain holds; one
+        // whose certificate cannot be read is simply not the one asked for.
+        let wanted = command.certificateDigest
+        let matching = ((result as? [SecIdentity]) ?? []).filter { identity in
+            (try? certificate(identity)).map(digest) == wanted
         }
         guard matching.count == 1 else {
             throw SigningKeysError.identity(
-                "expected exactly one identity whose certificate is \(command.certificateDigest), "
-                    + "found \(matching.count)"
+                matching.isEmpty
+                    ? "No identity in the keychain has the certificate with SHA-256 \(wanted)."
+                    : "\(matching.count) identities in the keychain have the certificate with "
+                    + "SHA-256 \(wanted); a key is renamed only when exactly one does."
             )
         }
         let summary = try SecCertificateCopySubjectSummary(certificate(matching[0])) as String?
         guard summary == command.identityName else {
+            let named = summary.map { "is named \"\($0)\"" } ?? "has no name"
             throw SigningKeysError.identity(
-                "that certificate is named \(summary ?? "nothing"), not \(command.identityName)"
+                "The certificate with SHA-256 \(wanted) \(named), so it is not \"\(command.identityName)\"."
             )
         }
         return matching[0]
@@ -188,12 +187,10 @@ struct KeychainSigningKey {
         return certificate
     }
 
-    private static func digest(of certificate: SecCertificate, length: Int) -> String {
-        let data = SecCertificateCopyData(certificate) as Data
-        let bytes: [UInt8] = length == 40
-            ? Array(Insecure.SHA1.hash(data: data))
-            : Array(SHA256.hash(data: data))
-        return bytes.map { String(format: "%02X", $0) }.joined()
+    private static func digest(_ certificate: SecCertificate) -> String {
+        SHA256.hash(data: SecCertificateCopyData(certificate) as Data)
+            .map { String(format: "%02X", $0) }
+            .joined()
     }
 
     /// A file-keychain key is a keychain item; the Security API takes it as one.

@@ -276,7 +276,14 @@ def sign_paths(
     )
 
 
-def resolve_identity(keychain: Path) -> LocalCodeSigningIdentity | None:
+def resolve_identity(
+    keychain: Path, name: str = IDENTITY_NAME
+) -> LocalCodeSigningIdentity | None:
+    """The one valid code-signing identity called `name` in `keychain`, if there is one.
+
+    `name` is only ever another name Remap has given this identity: `make
+    name-signing-keys` resolves the identity's former name the same way.
+    """
     output = _capture(
         (
             "/usr/bin/security",
@@ -291,17 +298,17 @@ def resolve_identity(keychain: Path) -> LocalCodeSigningIdentity | None:
         (fingerprint, name)
         for line in output.splitlines()
         if (match := IDENTITY_PATTERN.fullmatch(line)) is not None
-        for fingerprint, name in [match.groups()]
-        if name == IDENTITY_NAME
+        for fingerprint, listed in [match.groups()]
+        if listed == name
     ]
     if len(matches) > 1:
-        raise RuntimeError(f"multiple usable identities are named {IDENTITY_NAME!r}")
-    hashes = _certificate_hashes(keychain)
+        raise RuntimeError(f"multiple usable identities are named {name!r}")
+    hashes = _certificate_hashes(keychain, name)
     if not matches:
         return None
     if len(hashes) != 1:
-        raise RuntimeError(f"{IDENTITY_NAME!r} does not have one exact certificate")
-    sha1, name = matches[0]
+        raise RuntimeError(f"{name!r} does not have one exact certificate")
+    sha1, _ = matches[0]
     certificate_sha1, certificate_sha256 = hashes[0]
     if sha1 != certificate_sha1:
         raise RuntimeError("the Remap identity and certificate fingerprints differ")
@@ -313,7 +320,9 @@ def resolve_identity(keychain: Path) -> LocalCodeSigningIdentity | None:
     )
 
 
-def _certificate_hashes(keychain: Path) -> list[tuple[str, str]]:
+def _certificate_hashes(
+    keychain: Path, name: str = IDENTITY_NAME
+) -> list[tuple[str, str]]:
     result = _run_result(
         (
             "/usr/bin/security",
@@ -321,7 +330,7 @@ def _certificate_hashes(keychain: Path) -> list[tuple[str, str]]:
             "-a",
             "-Z",
             "-c",
-            IDENTITY_NAME,
+            name,
             str(keychain),
         ),
         check=False,

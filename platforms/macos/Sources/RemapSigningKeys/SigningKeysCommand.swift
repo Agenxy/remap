@@ -35,8 +35,10 @@ struct SigningKeysCommand: Equatable {
     usage: remap-signing-keys check <keychain> <identity name> <certificate digest>
            remap-signing-keys name <keychain> <identity name> <certificate digest>
 
-    The digest is the SHA-1 or SHA-256 of the identity's certificate, in uppercase hex.
-    check exits 0 when the key is named after the identity and 3 when it is not.
+    The digest is the SHA-256 of the identity's certificate, in uppercase hex.
+    check exits 0 when the key is named after the identity, 4 when only its Keychain
+    Access label differs, and 3 when a name macOS dialogs show differs. Renaming a label
+    raises no dialog; renaming what dialogs show asks the owner to approve it.
     """
     static let maximumNameLength = 64
 
@@ -54,7 +56,7 @@ struct SigningKeysCommand: Equatable {
             throw SigningKeysError.usage("the identity name must be a Remap identity's name")
         }
         guard isCanonicalDigest(arguments[3]) else {
-            throw SigningKeysError.usage("the certificate digest must be 40 or 64 uppercase hex digits")
+            throw SigningKeysError.usage("the certificate digest must be a SHA-256 in 64 uppercase hex digits")
         }
         return Self(
             action: action,
@@ -65,7 +67,7 @@ struct SigningKeysCommand: Equatable {
     }
 
     static func isCanonicalDigest(_ value: String) -> Bool {
-        [40, 64].contains(value.utf8.count) && value.utf8.allSatisfy { byte in
+        value.utf8.count == 64 && value.utf8.allSatisfy { byte in
             (48 ... 57).contains(byte) || (65 ... 70).contains(byte)
         }
     }

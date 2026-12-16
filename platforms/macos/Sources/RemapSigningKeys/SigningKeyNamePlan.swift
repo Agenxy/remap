@@ -39,6 +39,12 @@ struct SigningKeyNamePlan: Equatable {
         !renamedEntries.isEmpty
     }
 
+    /// Only the Keychain Access label differs. Fixing that raises no dialog, so it is
+    /// done even where nobody can answer one.
+    var changesLabelOnly: Bool {
+        relabel && renamedEntries.isEmpty
+    }
+
     static func plan(name: String, label: String?, entries: [KeyAccessEntry]) -> Self {
         let renamed = entries.indices.filter { index in
             let entry = entries[index]
@@ -47,15 +53,44 @@ struct SigningKeyNamePlan: Equatable {
         }
         return Self(relabel: label != name, renamedEntries: renamed)
     }
+}
 
-    /// Every name the owner would see today, for a report that says what was wrong.
-    static func currentNames(label: String?, entries: [KeyAccessEntry]) -> [String] {
+/// The two names the owner sees for a key today, for a report that says what was wrong.
+struct SigningKeyNames: Equatable {
+    /// The label Keychain Access lists the key by, if it has one.
+    let label: String?
+    /// The distinct names macOS dialogs use for the key, in access control list order.
+    let promptNames: [String]
+
+    init(label: String?, entries: [KeyAccessEntry]) {
         var names: [String] = []
-        for entry in entries where dataAuthorizations.isDisjoint(with: entry.authorizations) {
+        for entry in entries where SigningKeyNamePlan.dataAuthorizations.isDisjoint(with: entry.authorizations) {
             if !names.contains(entry.description) {
                 names.append(entry.description)
             }
         }
-        return [label ?? "(no label)"] + names
+        self.label = label
+        promptNames = names
+    }
+
+    /// What Keychain Access shows, as a clause: `is labelled "Imported Private Key" in
+    /// Keychain Access`.
+    func labelClause(past: Bool) -> String {
+        guard let label else {
+            return (past ? "had" : "has") + " no label in Keychain Access"
+        }
+        return (past ? "was" : "is") + " labelled \"\(label)\" in Keychain Access"
+    }
+
+    /// What macOS dialogs show, as a clause: `macOS dialogs call it "stdin"`.
+    func promptClause(past: Bool) -> String {
+        let named = promptNames.filter { !$0.isEmpty }.map { "\"\($0)\"" }
+        let unnamed = past ? "gave it no name" : "give it no name"
+        guard let last = named.last else {
+            return "macOS dialogs " + unnamed
+        }
+        let alternatives = named.count == 1 ? last : named.dropLast().joined(separator: ", ") + " or " + last
+        let called = (past ? "macOS dialogs called it " : "macOS dialogs call it ") + alternatives
+        return promptNames.contains("") ? called + " or " + unnamed : called
     }
 }
