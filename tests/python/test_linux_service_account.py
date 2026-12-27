@@ -36,6 +36,7 @@ class ServiceAccountTests(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, {"REMAP_LINUX_ACCOUNT": chosen}),
                 mock.patch.object(install, "INSTALLED_DAEMON_UNIT", path),
+                mock.patch.object(install, "REGISTRY_DIRECTORY", path / "none"),
                 mock.patch.object(
                     pwd,
                     "getpwnam",
@@ -63,6 +64,25 @@ class ServiceAccountTests(unittest.TestCase):
             self.choose("update", unit="[Service]\nUser=remap\nGroup=remap\n"),
             dedicated,
         )
+
+    def test_a_reinstall_never_changes_the_account_silently(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            registry = Path(directory)
+            owner = registry.stat().st_uid
+            keeper = NativeAccount("keeper", "keeper", owner)
+            stranger = NativeAccount("stranger", "stranger", owner + 1)
+            with (
+                mock.patch.dict(os.environ, {"REMAP_LINUX_ACCOUNT": ""}),
+                mock.patch.object(install, "REGISTRY_DIRECTORY", registry),
+            ):
+                self.assertEqual(install.service_account("install", keeper), keeper)
+                with self.assertRaisesRegex(RuntimeError, "Remap last ran here as"):
+                    _ = install.service_account("install", stranger)
+            with (
+                mock.patch.dict(os.environ, {"REMAP_LINUX_ACCOUNT": "stranger"}),
+                mock.patch.object(install, "REGISTRY_DIRECTORY", registry),
+            ):
+                self.assertEqual(install.service_account("install", stranger), stranger)
 
     def test_a_dedicated_service_is_checked_with_administrator_rights(self) -> None:
         dedicated = NativeAccount("remap", "remap", 990)

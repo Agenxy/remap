@@ -69,7 +69,11 @@ REMAP_LINUX_ACCOUNT=remap make install
 You then manage names with `sudo remap`, and later updates keep the account.
 To change it, run `make update` with another `REMAP_LINUX_ACCOUNT`. If that
 reports the generation kept for rollback, run `make uninstall` and then
-`make install`; your mappings stay.
+`make install` with the same `REMAP_LINUX_ACCOUNT`; your mappings stay.
+
+Use an account made for Remap. The service has every right of the account and
+its groups, so one in `sudo` or `docker` protects nothing. `remap web` and
+`remap mcp` also need `sudo` then, and run as root while they are open.
 See ADR-0046.
 
 ## Review the preview
@@ -104,7 +108,7 @@ token. The bootstrap copy still cannot authorize installation.
 ## Verify the installed surface
 
 Open a fresh shell and check the public command, runtime, manuals, and generated
-completion surface:
+completion surface. With an account of its own, use `sudo remap doctor`:
 
 ```sh
 command -v remap
@@ -131,7 +135,7 @@ if you want its normal system manual viewer and database restored.
 Every account on the computer can use Remap's listeners. They are
 `127.0.0.1:53`, `127.0.0.1:80`, and an address in `127.77.0.0/16` for each
 other computer you map. Remap opens nothing on IPv6 or on the network, and its
-control socket belongs to your account alone.
+control socket admits only the account Remap runs as, and root.
 
 If another account runs code you do not trust, such as a build runner, block
 it with the host's firewall. For an account named `runner`:

@@ -101,7 +101,9 @@ fn native_data_directory() -> Result<PathBuf, Diagnostic> {
 /// Whether an installed service exists that this account may not manage.
 #[cfg(target_os = "linux")]
 pub(crate) fn installed_for_another_account() -> bool {
-    owned_by_another(Path::new("/var/lib/remap"), Uid::current().as_raw())
+    // Uninstalling keeps the registry, so the program must be there too.
+    Path::new("/usr/libexec/remap/current/remapd").exists()
+        && owned_by_another(Path::new("/var/lib/remap"), Uid::current().as_raw())
 }
 
 #[cfg(target_os = "linux")]
@@ -116,7 +118,7 @@ fn installed_data_directory() -> Option<PathBuf> {
 }
 
 /// The installed registry at `path`, if `caller` may manage it: the account
-/// the service runs as, or root when that is a dedicated account (ADR-0046).
+/// the service runs as, or root (ADR-0046).
 #[cfg(target_os = "linux")]
 fn installed_registry(path: PathBuf, caller: u32) -> Option<PathBuf> {
     let metadata = std::fs::symlink_metadata(&path).ok()?;

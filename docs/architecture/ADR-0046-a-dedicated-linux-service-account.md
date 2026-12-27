@@ -27,12 +27,21 @@ may not be root. Remap neither creates nor removes accounts.
 An update keeps the installed account, read from the installed unit, unless
 another is named. The preview states the account and what it may do.
 
+An install that finds mappings kept from a different account stops and asks for
+the account, so a reinstall cannot move the service back without a word.
+
+`sudo remap` manages the installed registry, whichever account runs the
+service. Root finds it through its owner and mode. `remapd` already admitted
+root and its own account only, and still does. The owner of that directory could
+swap the socket for one of root's, so on Linux the client compares the listening
+account with the directory's owner before it sends anything.
+
 With a dedicated account:
 
-- The owner manages names with `sudo remap …`. Root finds the installed
-  registry through its owner and mode, and `remapd` already admits root and its
-  own account only. No other account gains
-  access; `remap` tells it that the service runs as another account.
+- The person manages names with `sudo remap …`; without `sudo` they are told so.
+- `remap web` and `remap mcp` need `sudo` as well, and run as root while open.
+  The web interface keeps its loopback address, per-run secret and origin check.
+  Running them without root is future work.
 - The service sees no home directory unless the account has one directly under
   `/home`. The tutorial creates one without a home.
 - The install checks the finished service with `sudo`, as the person's own
@@ -46,7 +55,11 @@ known before the service starts.
 
 ## Consequences
 
-- A fault in a dedicated `remapd` reaches Remap's own names and the right to
-  listen below 1024, and no person's files or `sudo` rights.
-- Tests cover the choice, that an update keeps it, that root is refused, and
-  who finds the installed registry.
+- A compromised dedicated `remapd` can answer every DNS lookup the computer
+  sends through it, change Remap's names, and listen below 1024. It has no
+  home under `/home` or `/root`, no SSH keys from there, and no `sudo` rights.
+  Files elsewhere follow the account's normal permissions and groups, so the
+  account should be made for Remap and belong to no other group.
+- Tests cover the choice, that updates and reinstalls never change it silently,
+  that root is refused, who finds the installed registry, and that nothing is
+  sent to another account's listener.

@@ -97,6 +97,7 @@ MANPAGE_NAMES = (
 )
 MAX_HELPER_OUTPUT_BYTES = 1_048_576
 HELPER_TIMEOUT_SECONDS = 120
+REGISTRY_DIRECTORY = Path("/var/lib/remap")
 INSTALLED_DAEMON_UNIT = Path("/etc/systemd/system/remapd.service")
 
 
@@ -156,6 +157,8 @@ def service_account(operation: str, person: NativeAccount) -> NativeAccount:
     chosen = os.environ.get("REMAP_LINUX_ACCOUNT", "")
     if not chosen and operation == "update":
         chosen = _installed_service_account(INSTALLED_DAEMON_UNIT)
+    if not chosen and operation == "install":
+        _require_no_other_owner(REGISTRY_DIRECTORY, person)
     if not chosen or chosen == person.name:
         return person
     try:
@@ -173,6 +176,29 @@ def service_account(operation: str, person: NativeAccount) -> NativeAccount:
             "the Remap service never runs as root; choose another account"
         )
     return NativeAccount(name=account.pw_name, group=group.gr_name, uid=account.pw_uid)
+
+
+def _require_no_other_owner(registry: Path, person: NativeAccount) -> None:
+    """Ask for the account when kept mappings belong to a different one.
+
+    An install after an uninstall would otherwise move a dedicated service
+    back to the person's account without a word.
+    """
+    try:
+        owner = registry.stat(follow_symlinks=False).st_uid
+    except FileNotFoundError:
+        return
+    if owner in {0, person.uid}:
+        return
+    try:
+        name = pwd.getpwuid(owner).pw_name
+    except KeyError:
+        name = f"account {owner}, which no longer exists"
+    raise RuntimeError(
+        f"Remap last ran here as {terminal_text(name)}, not as "
+        + f"{terminal_text(person.name)}. Name the account it should run as with "
+        + "REMAP_LINUX_ACCOUNT=<account> make install. No system state changed."
+    )
 
 
 def _installed_service_account(unit: Path) -> str:
