@@ -633,16 +633,22 @@ mod bind_tests {
 
     #[test]
     fn a_system_chosen_port_taken_for_tcp_is_retried() -> Result<(), Box<dyn std::error::Error>> {
+        // On a busy computer the next port may really be taken for TCP too,
+        // so every collision is counted, not only the staged one.
         let calls = Cell::new(0_usize);
+        let collisions = Cell::new(0_usize);
         let (udp, tcp) = bind_matching((Ipv4Addr::LOCALHOST, 0).into(), |address| {
             calls.set(calls.get() + 1);
-            if calls.get() == 1 {
+            let bound = if calls.get() == 1 {
                 taken(address)
             } else {
                 TcpListener::bind(address)
-            }
+            };
+            collisions.set(collisions.get() + usize::from(bound.is_err()));
+            bound
         })?;
-        assert_eq!(calls.get(), 2);
+        assert!(collisions.get() >= 1);
+        assert_eq!(calls.get(), collisions.get() + 1);
         assert_eq!(udp.local_addr()?, tcp.local_addr()?);
         Ok(())
     }
