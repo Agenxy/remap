@@ -493,7 +493,7 @@ def inspect_bootstrap_residue() -> None:
             )
             continue
         if stat.S_IMODE(information.st_mode) != 0o555 or information.st_size == 0:
-            _require_interrupted_helper(path, information)
+            require_interrupted_helper(path, information)
             print(
                 "An interrupted copy of the installer helper is still at "
                 + f"{terminal_text(str(path))}. Run 'make recover' to remove it."
@@ -506,7 +506,7 @@ def inspect_bootstrap_residue() -> None:
         )
 
 
-def _require_interrupted_helper(path: Path, information: os.stat_result) -> None:
+def require_interrupted_helper(path: Path, information: os.stat_result) -> None:
     """Accept only root's own unfinished copy, which is never executed."""
     if (
         not stat.S_ISREG(information.st_mode)

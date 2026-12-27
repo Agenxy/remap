@@ -307,7 +307,7 @@ class LinuxBootstrapSecurityTests(unittest.TestCase):
                 )
             )
 
-        check = bootstrap._require_interrupted_helper
+        check = bootstrap.require_interrupted_helper
         check(Path("helper"), file())
         for unsafe in (
             {"uid": 501},
