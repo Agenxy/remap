@@ -157,7 +157,7 @@ def service_account(operation: str, person: NativeAccount) -> NativeAccount:
     chosen = os.environ.get("REMAP_LINUX_ACCOUNT", "")
     if not chosen and operation == "update":
         chosen = _installed_service_account(INSTALLED_DAEMON_UNIT)
-    if not chosen and operation == "install":
+    if not chosen and operation == "install" and not INSTALLED_DAEMON_UNIT.exists():
         _require_no_other_owner(REGISTRY_DIRECTORY, person)
     if not chosen or chosen == person.name:
         return person

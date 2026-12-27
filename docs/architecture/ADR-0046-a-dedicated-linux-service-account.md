@@ -56,8 +56,9 @@ known before the service starts.
 ## Consequences
 
 - A compromised dedicated `remapd` can answer every DNS lookup the computer
-  sends through it, change Remap's names, and listen below 1024. It has no
-  home under `/home` or `/root`, no SSH keys from there, and no `sudo` rights.
+  sends through it, change Remap's names, and listen below 1024. It sees no
+  other account's home under `/home` or `/root`, no SSH keys there, and has no
+  `sudo` rights.
   Files elsewhere follow the account's normal permissions and groups, so the
   account should be made for Remap and belong to no other group.
 - Tests cover the choice, that updates and reinstalls never change it silently,

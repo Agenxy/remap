@@ -148,7 +148,11 @@ fn unreachable_daemon(error: &io::Error) -> Diagnostic {
     #[cfg(not(target_os = "linux"))]
     let elsewhere = false;
     let mut diagnostic = Diagnostic::daemon_unavailable();
-    if elsewhere && error.kind() == io::ErrorKind::NotFound {
+    let absent = matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    );
+    if elsewhere && absent {
         "Remap on this computer runs as another account, so it is managed with 'sudo remap'"
             .clone_into(&mut diagnostic.message);
         diagnostic.hint = Some("use 'sudo remap' if you administer this computer".to_owned());
@@ -172,11 +176,11 @@ fn control_io_error(phase: &str, error: &io::Error) -> Diagnostic {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    use tokio::io::AsyncReadExt;
     use tokio::net::UnixListener;
 
     use super::{Command, ControlClient, Surface};
 
-    /// `/` belongs to root, so a listener of this account is not its service.
     #[tokio::test]
     async fn nothing_is_sent_to_a_listener_the_directory_owner_does_not_run()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -190,12 +194,20 @@ mod tests {
         let stream = tokio::net::UnixStream::connect(&socket).await?;
         assert!(own.require_service_peer(&stream).is_ok());
 
-        let foreign = ControlClient::new("/control.sock", Surface::Cli, "test");
-        let refused = foreign.require_service_peer(&stream);
-        assert!(refused.is_err_and(|error| error.code == "E_CONTROL_PEER"));
-        drop(listener);
+        drop((stream, listener));
         let gone = own.execute(Command::Status).await;
         assert!(gone.is_err_and(|error| error.code == "E_DAEMON_UNAVAILABLE"));
+
+        // `/tmp` belongs to root, so this account's listener is not its service.
+        let shared = std::path::PathBuf::from(format!("/tmp/remap-{}.sock", uuid::Uuid::new_v4()));
+        let listener = UnixListener::bind(&shared)?;
+        let foreign = ControlClient::new(&shared, Surface::Cli, "test");
+        let refused = foreign.execute(Command::Status).await;
+        let (mut stream, _address) = listener.accept().await?;
+        std::fs::remove_file(&shared)?;
+        assert!(refused.is_err_and(|error| error.code == "E_CONTROL_PEER"));
+        let mut received = Vec::new();
+        assert_eq!(stream.read_to_end(&mut received).await?, 0);
         Ok(())
     }
 }

@@ -78,6 +78,9 @@ class ServiceAccountTests(unittest.TestCase):
                 self.assertEqual(install.service_account("install", keeper), keeper)
                 with self.assertRaisesRegex(RuntimeError, "Remap last ran here as"):
                     _ = install.service_account("install", stranger)
+                # An installed Remap is told to update instead, further on.
+                with mock.patch.object(install, "INSTALLED_DAEMON_UNIT", registry):
+                    _ = install.service_account("install", stranger)
             with (
                 mock.patch.dict(os.environ, {"REMAP_LINUX_ACCOUNT": "stranger"}),
                 mock.patch.object(install, "REGISTRY_DIRECTORY", registry),
