@@ -41,7 +41,7 @@ struct MacOSPortableSourceAssemblerTests {
             )
             #expect(manifest.publications.contains { $0.path.description == "usr/local/bin/remap" })
             #expect(manifest.publications.contains { $0.path.description == "Applications/Remap.app" })
-            #expect(manifest.publications.count == 45)
+            #expect(manifest.publications.count == 47)
         }
     }
 

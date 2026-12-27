@@ -416,6 +416,7 @@ def _fixture_files(root: Path) -> NativeProductFiles:
         "remap.1",
         "remap-apply.1",
         "remap-completions.1",
+        "remap-console.1",
         "remap-daemon.1",
         "remap-disable.1",
         "remap-doctor.1",
@@ -435,6 +436,7 @@ def _fixture_files(root: Path) -> NativeProductFiles:
         "remap-system-uninstall.1",
         "remap-system.1",
         "remap-validate.1",
+        "remap-web.1",
     ):
         _ = _file(manpages / name, executable=False)
     completions = {

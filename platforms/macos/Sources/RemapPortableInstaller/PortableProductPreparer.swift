@@ -296,12 +296,13 @@ struct PortableProductPreparer: Sendable {
     }
 
     private static let manpages = [
-        "remap-apply.1", "remap-completions.1", "remap-daemon.1", "remap-disable.1",
-        "remap-doctor.1", "remap-enable.1", "remap-get.1", "remap-list.1",
-        "remap-manpage.1", "remap-manpages.1", "remap-mcp.1", "remap-preview.1",
-        "remap-remove.1", "remap-resolve.1", "remap-set.1", "remap-status.1",
-        "remap-system-recover.1", "remap-system-status.1", "remap-system-uninstall.1",
-        "remap-system.1", "remap-validate.1", "remap.1"
+        "remap-apply.1", "remap-completions.1", "remap-console.1", "remap-daemon.1",
+        "remap-disable.1", "remap-doctor.1", "remap-enable.1", "remap-get.1",
+        "remap-list.1", "remap-manpage.1", "remap-manpages.1", "remap-mcp.1",
+        "remap-preview.1", "remap-remove.1", "remap-resolve.1", "remap-set.1",
+        "remap-status.1", "remap-system-recover.1", "remap-system-status.1",
+        "remap-system-uninstall.1", "remap-system.1", "remap-validate.1",
+        "remap-web.1", "remap.1"
     ]
 
     private static let requiredProductFiles = Set([

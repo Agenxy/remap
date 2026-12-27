@@ -285,8 +285,8 @@ def build_native_products(root: Path, version: str, staging: Path) -> NativeBuil
     verify_native_app(root, app, signing_identity)
     manpages = products / "manpages"
     _run((str(cli), "manpages", str(manpages)), root=root)
-    if len(tuple(manpages.glob("*.1"))) != 22:
-        raise RuntimeError("the CLI did not generate its complete 22-page manual")
+    if len(tuple(manpages.glob("*.1"))) != len(MANPAGE_NAMES):
+        raise RuntimeError("the CLI did not generate its complete 24-page manual")
     completions = {
         shell: _write_output(
             (str(cli), "completions", shell),

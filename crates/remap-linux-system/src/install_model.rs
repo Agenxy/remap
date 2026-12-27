@@ -9,7 +9,9 @@ use remap_linux::ResolverLinkManager;
 pub(crate) const MAX_INSTALL_RECORD_BYTES: usize = 32 * 1024;
 const INSTALL_SCHEMA: &str = "remap.linux-install/v5";
 pub(crate) const LEGACY_EXPECTED_ARTIFACTS: usize = 31;
-const EXPECTED_ARTIFACTS: usize = 35;
+/// Generations from 0.2.0 through 0.2.1, which an update still reads.
+const RELEASED_0_2_ARTIFACTS: usize = 35;
+const EXPECTED_ARTIFACTS: usize = crate::generation::ARTIFACT_COUNT;
 pub(crate) const RESOLVER_REBASE_CAPABILITY: u16 = 3;
 
 const fn legacy_resolver_rebase_capability() -> u16 {
@@ -423,7 +425,7 @@ fn validate_generation(generation: &Generation) -> io::Result<()> {
         || current_resolver_identity_invalid(generation)
         || !matches!(
             generation.artifacts.len(),
-            LEGACY_EXPECTED_ARTIFACTS | EXPECTED_ARTIFACTS
+            LEGACY_EXPECTED_ARTIFACTS | RELEASED_0_2_ARTIFACTS | EXPECTED_ARTIFACTS
         )
     {
         return Err(invalid_record());
@@ -570,6 +572,29 @@ pub(crate) mod tests {
         assert_eq!(staged.rollback_record(), Some(active));
         let encoded = encode(&staged)?;
         assert_eq!(decode(&encoded)?, staged);
+        Ok(())
+    }
+
+    #[test]
+    fn a_0_2_generation_stays_readable_for_an_update() -> std::io::Result<()> {
+        let mut previous = generation(1);
+        previous.artifacts.truncate(super::RELEASED_0_2_ARTIFACTS);
+        super::super::generation::seal_identity(&mut previous)?;
+        let active = InstallRecord {
+            phase: InstallPhase::Active,
+            current: previous,
+            previous: None,
+            previous_previous: None,
+            pending_resolver_plan: None,
+        };
+        assert_eq!(decode(&encode(&active)?)?, active);
+        let update = InstallRecord::staging(generation(2), Some(&active));
+        assert_eq!(decode(&encode(&update)?)?, update);
+
+        let mut unknown = active;
+        unknown.current.artifacts.pop();
+        super::super::generation::seal_identity(&mut unknown.current)?;
+        assert!(encode(&unknown).is_err());
         Ok(())
     }
 

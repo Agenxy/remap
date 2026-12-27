@@ -72,6 +72,7 @@ SYSTEM_UNITS = tuple(
 MANPAGE_NAMES = (
     "remap-apply.1",
     "remap-completions.1",
+    "remap-console.1",
     "remap-daemon.1",
     "remap-disable.1",
     "remap-doctor.1",
@@ -91,6 +92,7 @@ MANPAGE_NAMES = (
     "remap-system-uninstall.1",
     "remap-system.1",
     "remap-validate.1",
+    "remap-web.1",
     "remap.1",
 )
 MAX_HELPER_OUTPUT_BYTES = 1_048_576
@@ -220,7 +222,7 @@ def build_native_products(root: Path, staging: Path) -> LinuxBuild:
     manpages = assets / "manpages"
     _run((str(cli), "manpages", str(manpages)), root)
     if tuple(path.name for path in sorted(manpages.glob("*.1"))) != MANPAGE_NAMES:
-        raise RuntimeError("the CLI did not generate its exact 22-page manual family")
+        raise RuntimeError("the CLI did not generate its exact 24-page manual family")
     for path in manpages.iterdir():
         path.chmod(0o400)
     for shell in ("bash", "fish", "zsh"):
