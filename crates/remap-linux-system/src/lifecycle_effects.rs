@@ -33,10 +33,7 @@ pub(crate) fn install(
             generation.link
         ),
         "publish a root-authenticated private upstream plan to remapd".to_owned(),
-        format!(
-            "run remapd as {}, able to read that account's home directory and to listen on ports below 1024",
-            generation.account
-        ),
+        service_rights(&generation.account),
     ];
     if operation == Operation::Install {
         let mut directories = generation
@@ -90,6 +87,20 @@ pub(crate) fn update_publications(
     }
     effects.sort_by(|left, right| left.path.cmp(&right.path));
     effects
+}
+
+/// What the service account may do, as the owner approves it.
+fn service_rights(account: &str) -> String {
+    let sees_home = nix::unistd::User::from_name(account)
+        .ok()
+        .flatten()
+        .is_some_and(|user| remap_linux::service_sees_home(&user.dir));
+    let home = if sees_home {
+        "able to read that account's home directory and to listen"
+    } else {
+        "able to listen"
+    };
+    format!("run remapd as {account}, {home} on ports below 1024")
 }
 
 const fn runtime_effect(operation: Operation) -> &'static str {

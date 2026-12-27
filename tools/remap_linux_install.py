@@ -97,6 +97,7 @@ MANPAGE_NAMES = (
 )
 MAX_HELPER_OUTPUT_BYTES = 1_048_576
 HELPER_TIMEOUT_SECONDS = 120
+INSTALLED_DAEMON_UNIT = Path("/etc/systemd/system/remapd.service")
 
 
 @dataclass(frozen=True)
@@ -144,6 +145,46 @@ def native_account() -> NativeAccount:
     if not account.pw_name or not group.gr_name:
         raise RuntimeError("the invoking Linux account has no canonical name or group")
     return NativeAccount(name=account.pw_name, group=group.gr_name, uid=uid)
+
+
+def service_account(operation: str, person: NativeAccount) -> NativeAccount:
+    """Choose the account remapd runs as (ADR-0046).
+
+    An update keeps the installed choice unless a new one is given, so a
+    dedicated account is never swapped for a person's by a plain update.
+    """
+    chosen = os.environ.get("REMAP_LINUX_ACCOUNT", "")
+    if not chosen and operation == "update":
+        chosen = _installed_service_account(INSTALLED_DAEMON_UNIT)
+    if not chosen or chosen == person.name:
+        return person
+    try:
+        account = pwd.getpwnam(chosen)
+        group = grp.getgrgid(account.pw_gid)
+    except (KeyError, ValueError) as error:
+        raise RuntimeError(
+            f"the account {terminal_text(chosen)} for the Remap service does not "
+            + "exist. Create it first, for example with 'sudo useradd --system "
+            + "--user-group --home-dir /nonexistent --shell /usr/sbin/nologin "
+            + "remap'. No system state changed."
+        ) from error
+    if account.pw_uid == 0 or account.pw_gid == 0:
+        raise RuntimeError(
+            "the Remap service never runs as root; choose another account"
+        )
+    return NativeAccount(name=account.pw_name, group=group.gr_name, uid=account.pw_uid)
+
+
+def _installed_service_account(unit: Path) -> str:
+    """Read the account from the installed, root-owned daemon unit."""
+    try:
+        lines = unit.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return ""
+    names = [line.removeprefix("User=") for line in lines if line.startswith("User=")]
+    if len(names) != 1 or not names[0]:
+        raise RuntimeError(f"{unit} does not name exactly one service account")
+    return names[0]
 
 
 def require_public_command_slot() -> None:
@@ -273,6 +314,7 @@ def install_or_update(root: Path, version: str, operation: str) -> None:
         raise ValueError("native Linux lifecycle operation must be install or update")
     require_public_command_slot()
     account = native_account()
+    service = service_account(operation, account)
     with tempfile.TemporaryDirectory(prefix="remap-linux-source-") as directory:
         build = build_native_products(root, Path(directory))
         authorize_administrator(root, operation)
@@ -293,7 +335,9 @@ def install_or_update(root: Path, version: str, operation: str) -> None:
             print(render_status(status))
             _require_recovered_state(status)
             link = _operation_link(operation, status)
-            arguments = _install_arguments(build, account, link, sources.sha256)
+            arguments = _install_arguments(
+                build, account, service, link, sources.sha256
+            )
             helper = _selected_helper(status, bootstrap)
             preview = helper_json(
                 root,
@@ -326,7 +370,9 @@ def install_or_update(root: Path, version: str, operation: str) -> None:
                         "the native Linux state changed after the no-op preview; "
                         + "request a fresh lifecycle preview"
                     )
-                verify_installed_product(root, version, final)
+                verify_installed_product(
+                    root, version, final, doctor_command(account, service)
+                )
                 print(
                     "Remap already matches the reviewed Linux generation. No state changed."
                 )
@@ -350,7 +396,11 @@ def install_or_update(root: Path, version: str, operation: str) -> None:
                     "the committed Linux generation differs from the approved preview"
                 )
             verify_installed_product(
-                root, version, final, installed_publication_paths(preview)
+                root,
+                version,
+                final,
+                doctor_command(account, service),
+                installed_publication_paths(preview),
             )
     print(f"{operation.capitalize()} committed and verified on Linux.")
 
@@ -497,6 +547,7 @@ def verify_installed_product(
     root: Path,
     version: str,
     status: LinuxStatus,
+    doctor: Sequence[str],
     expected_publications: Sequence[str] = (),
 ) -> None:
     """Prove command discovery, assets, and authenticated native runtime health."""
@@ -516,7 +567,13 @@ def verify_installed_product(
                 f"the Linux transaction did not publish the approved path {path}"
             )
     verify_installed_assets(root)
-    verify_doctor(_json_command((str(SYSTEM_CLI), "--json", "doctor"), root), version)
+    verify_doctor(_json_command(doctor, root), version)
+
+
+def doctor_command(person: NativeAccount, service: NativeAccount) -> tuple[str, ...]:
+    """Ask the installed service as its own account, or as root for another's."""
+    command = (str(SYSTEM_CLI), "--json", "doctor")
+    return command if service == person else (str(SUDO), "-n", "--", *command)
 
 
 def verify_installed_assets(root: Path) -> None:
@@ -599,7 +656,11 @@ def _link_selection_error(status: LinuxStatus | None) -> str:
 
 
 def _install_arguments(
-    build: LinuxBuild, account: NativeAccount, link: int, source_manifest: str
+    build: LinuxBuild,
+    account: NativeAccount,
+    service: NativeAccount,
+    link: int,
+    source_manifest: str,
 ) -> tuple[str, ...]:
     return (
         "--remap-source",
@@ -613,9 +674,9 @@ def _install_arguments(
         "--source-manifest-sha256",
         source_manifest,
         "--account",
-        account.name,
+        service.name,
         "--group",
-        account.group,
+        service.group,
         "--owner-uid",
         str(account.uid),
         "--link",

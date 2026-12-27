@@ -98,13 +98,32 @@ fn native_data_directory() -> Result<PathBuf, Diagnostic> {
     ))
 }
 
+/// Whether an installed service exists that this account may not manage.
+#[cfg(target_os = "linux")]
+pub(crate) fn installed_for_another_account() -> bool {
+    owned_by_another(Path::new("/var/lib/remap"), Uid::current().as_raw())
+}
+
+#[cfg(target_os = "linux")]
+fn owned_by_another(path: &Path, caller: u32) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|found| found.is_dir() && caller != 0 && found.uid() != caller)
+}
+
 #[cfg(target_os = "linux")]
 fn installed_data_directory() -> Option<PathBuf> {
-    let path = PathBuf::from("/var/lib/remap");
+    installed_registry(PathBuf::from("/var/lib/remap"), Uid::current().as_raw())
+}
+
+/// The installed registry at `path`, if `caller` may manage it: the account
+/// the service runs as, or root when that is a dedicated account (ADR-0046).
+#[cfg(target_os = "linux")]
+fn installed_registry(path: PathBuf, caller: u32) -> Option<PathBuf> {
     let metadata = std::fs::symlink_metadata(&path).ok()?;
+    let service = metadata.uid();
     if metadata.file_type().is_symlink()
         || !metadata.is_dir()
-        || metadata.uid() != Uid::current().as_raw()
+        || (caller != 0 && caller != service)
         || metadata.mode() & 0o777 != 0o700
     {
         return None;
@@ -112,7 +131,7 @@ fn installed_data_directory() -> Option<PathBuf> {
     let socket = std::fs::symlink_metadata(path.join("control.sock")).ok()?;
     if socket.file_type().is_symlink()
         || !socket.file_type().is_socket()
-        || socket.uid() != Uid::current().as_raw()
+        || socket.uid() != service
         || socket.mode() & 0o777 != 0o600
     {
         return None;
@@ -141,4 +160,39 @@ fn data_path_error(message: &str) -> Diagnostic {
         Some("run Remap from a normal signed-in user session".to_owned()),
         false,
     )
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+
+    use super::{Uid, installed_registry, owned_by_another};
+
+    #[test]
+    fn only_the_service_account_or_root_finds_the_installed_registry() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().to_owned();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
+        let service = Uid::current().as_raw();
+        assert_eq!(installed_registry(path.clone(), service), None);
+
+        let socket = path.join("control.sock");
+        let _listener = UnixListener::bind(&socket)?;
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+        assert_eq!(
+            installed_registry(path.clone(), service),
+            Some(path.clone())
+        );
+        assert_eq!(installed_registry(path.clone(), 0), Some(path.clone()));
+        assert_eq!(installed_registry(path.clone(), service + 1), None);
+        assert!(owned_by_another(&path, service + 1));
+        assert!(!owned_by_another(&path, service));
+        assert!(!owned_by_another(&path, 0));
+        assert!(!owned_by_another(&path.join("missing"), service + 1));
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o750))?;
+        assert_eq!(installed_registry(path, 0), None);
+        Ok(())
+    }
 }

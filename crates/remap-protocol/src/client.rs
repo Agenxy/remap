@@ -82,7 +82,7 @@ impl ControlClient {
     async fn exchange(&self, request: &ControlRequest) -> Result<ControlResponse, Diagnostic> {
         let mut stream = UnixStream::connect(&self.socket)
             .await
-            .map_err(|_| Diagnostic::daemon_unavailable())?;
+            .map_err(|error| unreachable_daemon(&error))?;
         write_frame(&mut stream, request)
             .await
             .map_err(|error| control_io_error("send", &error))?;
@@ -114,6 +114,18 @@ impl ControlClient {
             )),
         }
     }
+}
+
+fn unreachable_daemon(error: &io::Error) -> Diagnostic {
+    let mut diagnostic = Diagnostic::daemon_unavailable();
+    #[cfg(target_os = "linux")]
+    if error.kind() == io::ErrorKind::NotFound && crate::paths::installed_for_another_account() {
+        "Remap on this computer runs as another account".clone_into(&mut diagnostic.message);
+        diagnostic.hint = Some("if you administer this computer, use 'sudo remap'".to_owned());
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (error, &mut diagnostic);
+    diagnostic
 }
 
 fn control_io_error(phase: &str, error: &io::Error) -> Diagnostic {
