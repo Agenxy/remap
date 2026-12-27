@@ -228,12 +228,15 @@ class MacOSBootstrapTests(unittest.TestCase):
                 '/bin/sh -c \'echo "$$" > "$1"; exec /bin/sleep 60\' '
                 'remap-child "$2" & /bin/cat >/dev/null; exit 0'
             )
+            # Long enough for both shells to record themselves on a busy computer,
+            # and far short of the minute the forked child would hold stderr.
+            deadline = 2.0
             started = time.monotonic()
 
             try:
                 with (
                     mock.patch.object(
-                        remap_macos_bootstrap, "HELPER_TIMEOUT_SECONDS", 0.2
+                        remap_macos_bootstrap, "HELPER_TIMEOUT_SECONDS", deadline
                     ),
                     self.assertRaises(subprocess.TimeoutExpired),
                 ):
@@ -256,7 +259,8 @@ class MacOSBootstrapTests(unittest.TestCase):
             elapsed = time.monotonic() - started
             parent_id = int(parent_id_path.read_text(encoding="utf-8"))
             child_id = int(child_id_path.read_text(encoding="utf-8"))
-            self.assertLess(elapsed, 1.5)
+            self.assertGreaterEqual(elapsed, deadline)
+            self.assertLess(elapsed, 20)
             self.require_process_gone(parent_id)
             self.require_process_gone(child_id)
 
