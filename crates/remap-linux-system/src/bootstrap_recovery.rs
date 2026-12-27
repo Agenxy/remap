@@ -11,7 +11,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use xattr::FileExt;
 
-const RUNTIME_ROOT: &str = "/run";
+/// Where `tools/remap_linux_bootstrap.py` stages the installer helper.
+const STAGING_ROOT: &str = "/usr/lib";
 const DIRECTORY_PREFIX: &str = "remap-bootstrap-";
 const HELPER_NAME: &str = "remap-linux-system";
 const MAX_RESIDUES: usize = 32;
@@ -100,12 +101,12 @@ pub(crate) fn cleanup(expected: &[BootstrapResidue]) -> io::Result<()> {
 }
 
 fn scan_locked() -> io::Result<LockedScan> {
-    let runtime = open_directory(Path::new(RUNTIME_ROOT))?;
+    let runtime = open_directory(Path::new(STAGING_ROOT))?;
     validate_runtime(&runtime)?;
     let runtime = Flock::lock(runtime, FlockArg::LockExclusiveNonblock)
         .map_err(|(_file, _error)| conflict("another Linux bootstrap transaction is active"))?;
     let mut paths = Vec::new();
-    for entry in std::fs::read_dir(RUNTIME_ROOT)? {
+    for entry in std::fs::read_dir(STAGING_ROOT)? {
         let path = entry?.path();
         let Some(name) = path.file_name().and_then(OsStr::to_str) else {
             continue;
@@ -219,9 +220,8 @@ fn helper_identity(path: &Path, helper: &mut File) -> io::Result<HelperIdentity>
     if !metadata.is_file()
         || metadata.uid() != 0
         || metadata.gid() != 0
-        || metadata.mode() & 0o7777 != 0o555
+        || !is_residue_helper_mode(metadata.mode())
         || metadata.nlink() != 1
-        || metadata.len() == 0
         || metadata.len() > MAX_HELPER_BYTES
     {
         return Err(conflict(
@@ -294,7 +294,9 @@ fn validate_runtime(runtime: &File) -> io::Result<()> {
         || metadata.gid() != 0
         || metadata.mode() & 0o022 != 0
     {
-        return Err(conflict("the Linux runtime directory has unsafe metadata"));
+        return Err(conflict(
+            "the Linux helper staging directory has unsafe metadata",
+        ));
     }
     let _attributes = xattr_identity(runtime)?;
     Ok(())
@@ -321,6 +323,13 @@ fn is_residue_name(name: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     })
+}
+
+/// A copy interrupted before its last step is owner-only, not yet 0555, and
+/// may be empty. It is still root's own file in root's own directory, and is
+/// only ever removed, never run.
+const fn is_residue_helper_mode(mode: u32) -> bool {
+    mode & 0o7022 == 0
 }
 
 fn lock_is_busy(error: Errno) -> bool {
@@ -353,7 +362,17 @@ fn invalid_data(message: &'static str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::is_residue_name;
+    use super::{is_residue_helper_mode, is_residue_name};
+
+    #[test]
+    fn an_interrupted_helper_copy_can_be_recovered() {
+        for mode in [0o100_555, 0o100_600, 0o100_400] {
+            assert!(is_residue_helper_mode(mode));
+        }
+        for mode in [0o100_575, 0o100_557, 0o104_555, 0o102_555] {
+            assert!(!is_residue_helper_mode(mode));
+        }
+    }
 
     #[test]
     fn residue_names_require_the_exact_random_namespace() {

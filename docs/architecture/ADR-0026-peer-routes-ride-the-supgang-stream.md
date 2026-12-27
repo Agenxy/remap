@@ -65,7 +65,7 @@ owner's explicit choice, never an inference.
   this user's process does not answer, by checking the peer credentials. It
   reads at most 4 KiB of reply. WebSocket switches ride the stream under
   ADR-0021's tunnel bounds.
-- **Discovery.** On macOS the endpoint is Supgang's default
+- **Discovery.** (Linux: ADR-0045.) On macOS the endpoint is Supgang's default
   `~/Library/Application Support/org.agenxy.supgang/control.sock`. Where it
   is absent, the gateway behaves exactly as before this ADR.
 

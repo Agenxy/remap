@@ -24,13 +24,15 @@ INSTALL = Path("/usr/bin/install")
 MKDIR = Path("/usr/bin/mkdir")
 UNLINK = Path("/usr/bin/unlink")
 RMDIR = Path("/usr/bin/rmdir")
-RUNTIME_ROOT = Path("/run")
+# The helper has to run from here, and distributions mount /run noexec.
+STAGING_ROOT = Path("/usr/lib")
 PROC_ROOT = Path("/proc")
 BOOTSTRAP_DIRECTORY_PREFIX = "remap-bootstrap-"
 BOOTSTRAP_HELPER_NAME = "remap-linux-system"
 MAX_BOOTSTRAP_HELPER_BYTES = 128 * 1024 * 1024
 MEMFD_CLOEXEC = 0x0001
 MEMFD_ALLOW_SEALING = 0x0002
+ST_NOEXEC = 0x0008
 F_ADD_SEALS = 1_033
 F_GET_SEALS = 1_034
 F_SEAL_SEAL = 0x0001
@@ -100,7 +102,7 @@ def sudo_expands_prompt() -> bool:
 
 
 def verify_bootstrap_environment() -> None:
-    """Require absolute host tools and a non-writable root runtime directory."""
+    """Require absolute host tools and a trusted directory that can run a helper."""
     required = (SUDO, INSTALL, MKDIR, UNLINK, RMDIR)
     missing = tuple(
         path for path in required if not path.is_file() or not os.access(path, os.X_OK)
@@ -111,8 +113,19 @@ def verify_bootstrap_environment() -> None:
             f"native Linux installation requires {names}; install the operating "
             + "system's sudo and coreutils packages, then retry"
         )
-    verify_trusted_directory(RUNTIME_ROOT, expected_mode=None)
+    verify_trusted_directory(STAGING_ROOT, expected_mode=None)
+    verify_programs_can_run(STAGING_ROOT)
     verify_sealed_source_support()
+
+
+def verify_programs_can_run(directory: Path) -> None:
+    """Refuse a noexec mount before a build instead of failing after one."""
+    if os.statvfs(directory).f_flag & ST_NOEXEC:
+        raise RuntimeError(
+            f"{directory} is on a filesystem mounted noexec, so the Linux "
+            + "installer cannot run its helper there; remount it with exec, "
+            + "then retry. No system state changed."
+        )
 
 
 def verify_sealed_source_support() -> None:
@@ -160,7 +173,7 @@ def bootstrap_helper(
     root: Path, source: Path, source_uid: int
 ) -> Generator[TrustedHelper, None, None]:
     """Stage, pin, yield, and exactly remove one root-owned helper."""
-    verify_trusted_directory(RUNTIME_ROOT, expected_mode=None)
+    verify_trusted_directory(STAGING_ROOT, expected_mode=None)
     source_descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         reviewed = review_helper_source(source, source_descriptor, source_uid)
@@ -188,19 +201,19 @@ def _staged_helper(
     reviewed_identity: FileIdentity,
 ) -> Generator[TrustedHelper, None, None]:
     """Create one leased root helper from immutable reviewed bytes."""
-    directory = RUNTIME_ROOT / (BOOTSTRAP_DIRECTORY_PREFIX + secrets.token_hex(16))
+    directory = STAGING_ROOT / (BOOTSTRAP_DIRECTORY_PREFIX + secrets.token_hex(16))
     destination = directory / BOOTSTRAP_HELPER_NAME
     staged_helper: TrustedHelper | None = None
     lease_descriptor: int | None = None
-    runtime_lease_descriptor: int | None = None
+    staging_lease_descriptor: int | None = None
     directory_created = False
     try:
-        runtime_lease_descriptor = open_runtime_lease()
+        staging_lease_descriptor = open_staging_lease()
         inspect_bootstrap_residue()
         if directory.exists() or directory.is_symlink():
             raise RuntimeError("the random Linux bootstrap directory already exists")
         print(
-            f"Preparing a temporary installer helper under {RUNTIME_ROOT}. "
+            f"Preparing a temporary installer helper under {STAGING_ROOT}. "
             + "It is removed when this command finishes. Nothing is installed "
             + "until you approve the preview."
         )
@@ -252,13 +265,13 @@ def _staged_helper(
             staged_helper.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
         )
         fcntl.flock(lease_descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        os.close(runtime_lease_descriptor)
-        runtime_lease_descriptor = None
+        os.close(staging_lease_descriptor)
+        staging_lease_descriptor = None
         yield staged_helper
     finally:
         try:
-            if directory_created and runtime_lease_descriptor is None:
-                runtime_lease_descriptor = open_runtime_lease()
+            if directory_created and staging_lease_descriptor is None:
+                staging_lease_descriptor = open_staging_lease()
             if staged_helper is not None:
                 verify_pinned_helper(staged_helper)
                 _run(
@@ -285,8 +298,8 @@ def _staged_helper(
         finally:
             if lease_descriptor is not None:
                 os.close(lease_descriptor)
-            if runtime_lease_descriptor is not None:
-                os.close(runtime_lease_descriptor)
+            if staging_lease_descriptor is not None:
+                os.close(staging_lease_descriptor)
 
 
 @contextmanager
@@ -430,17 +443,17 @@ def _require_owned_proc_directory(descriptor: int) -> None:
         raise RuntimeError("the sealed Linux helper procfs ancestry is unsafe")
 
 
-def open_runtime_lease() -> int:
-    """Open and share-lock the verified runtime root around one staging edge."""
-    verify_trusted_directory(RUNTIME_ROOT, expected_mode=None)
+def open_staging_lease() -> int:
+    """Open and share-lock the verified staging root around one staging edge."""
+    verify_trusted_directory(STAGING_ROOT, expected_mode=None)
     descriptor = os.open(
-        RUNTIME_ROOT,
+        STAGING_ROOT,
         os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
     )
     try:
         fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
         _verify_trusted_directory_descriptor(
-            RUNTIME_ROOT, descriptor, expected_mode=None
+            STAGING_ROOT, descriptor, expected_mode=None
         )
     except BlockingIOError as error:
         os.close(descriptor)
@@ -458,7 +471,7 @@ def inspect_bootstrap_residue() -> None:
     """Disclose verified crash residue without deleting or executing it."""
     candidates = sorted(
         path
-        for path in RUNTIME_ROOT.iterdir()
+        for path in STAGING_ROOT.iterdir()
         if path.name.startswith(BOOTSTRAP_DIRECTORY_PREFIX)
     )
     if len(candidates) > 32:
@@ -471,16 +484,40 @@ def inspect_bootstrap_residue() -> None:
             )
         verify_trusted_directory(directory, expected_mode=0o711)
         path = directory / BOOTSTRAP_HELPER_NAME
-        if not path.exists() and not path.is_symlink():
+        try:
+            information = path.lstat()
+        except FileNotFoundError:
             print(
                 "Bootstrap directory retained for native content inspection: "
                 + f"{terminal_text(str(directory))}."
+            )
+            continue
+        if stat.S_IMODE(information.st_mode) != 0o555 or information.st_size == 0:
+            require_interrupted_helper(path, information)
+            print(
+                "An interrupted copy of the installer helper is still at "
+                + f"{terminal_text(str(path))}. Run 'make recover' to remove it."
             )
             continue
         helper = capture_trusted_helper(path, expected_digest=None, expected_mode=0o555)
         print(
             "Bootstrap residue retained for explicit inspection: "
             + f"{terminal_text(str(path))} (SHA-256 {helper.identity.digest})."
+        )
+
+
+def require_interrupted_helper(path: Path, information: os.stat_result) -> None:
+    """Accept only root's own unfinished copy, which is never executed."""
+    if (
+        not stat.S_ISREG(information.st_mode)
+        or information.st_uid != 0
+        or information.st_gid != 0
+        or information.st_nlink != 1
+        or stat.S_IMODE(information.st_mode) & 0o7022
+    ):
+        raise RuntimeError(
+            "an unexpected file in the Linux bootstrap namespace requires "
+            + f"administrator inspection: {terminal_text(str(path))}"
         )
 
 

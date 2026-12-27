@@ -73,10 +73,10 @@ operating-system installer only that immutable descriptor path. The mutable
 build pathname never crosses the administrator boundary. Remap then verifies
 the root-owned staged helper's exact digest and non-writable metadata around
 every privileged call and removes only that copy and directory on normal exit.
-The active helper remains leased, and `/run` is leased across staging and exact
+The active helper remains leased, and `/usr/lib` is leased across staging and exact
 cleanup, so recovery cannot mistake current work for crash residue.
 
-The install preview prints the complete canonical SHA-256 manifest for all 26
+The install preview prints the complete canonical SHA-256 manifest for all 32
 descriptor-pinned binaries and assets. That digest remains pinned through
 approval and commit and is independently included in the native approval
 token. The bootstrap copy still cannot authorize installation.
@@ -105,6 +105,34 @@ the administrator to run `unminimize`. Remap still installs the complete manual
 family on those hosts, and `remap manpage` can emit the current top-level source
 without changing the operating-system image. Run Ubuntu's `unminimize` command
 if you want its normal system manual viewer and database restored.
+
+## Keep other accounts out
+
+Every account on the computer can use Remap's listeners. They are
+`127.0.0.1:53`, `127.0.0.1:80`, and an address in `127.77.0.0/16` for each
+other computer you map. Remap opens nothing on IPv6 or on the network, and its
+control socket belongs to your account alone.
+
+If another account runs code you do not trust, such as a build runner, block
+it with the host's firewall. For an account named `runner`:
+
+```nft
+table inet remap_accounts {
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid != "runner" accept
+    ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport { 53, 80 } reject
+    ip daddr 127.77.0.0/16 reject
+  }
+}
+```
+
+Load it with `sudo nft -f FILE`. To keep it after a restart, add it to
+`/etc/nftables.conf` and run `sudo systemctl enable nftables`, which Ubuntu
+leaves off. The account can still look up a mapped name through the system
+resolver and learn its address. What it can then reach is decided by your other
+rules. The match is on the account that opens the connection, so a container
+running as another account needs its own rule.
 
 ## Map a DNS name and a routed service
 
@@ -148,7 +176,7 @@ make recover
 Recovery identifies the interrupted installation phase and generation, then
 enumerates the exact resolver, publication, and service effects required to
 converge it. For verified bootstrap crash residue, the same preview lists every
-canonical `/run/remap-bootstrap-<32 hex>` directory, device and inode, exact
+canonical `/usr/lib/remap-bootstrap-<32 hex>` directory, device and inode, exact
 mode and owner, bounded extended-attribute identities, and the optional
 helper's size, link count, and full SHA-256. Its separate token binds that typed
 snapshot and the exact helper-then-directory removals. Commit rescans under the

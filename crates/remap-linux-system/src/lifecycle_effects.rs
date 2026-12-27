@@ -33,6 +33,10 @@ pub(crate) fn install(
             generation.link
         ),
         "publish a root-authenticated private upstream plan to remapd".to_owned(),
+        format!(
+            "run remapd as {}, able to read that account's home directory and to listen on ports below 1024",
+            generation.account
+        ),
     ];
     if operation == Operation::Install {
         let mut directories = generation
@@ -71,16 +75,18 @@ pub(crate) fn update_publications(
             publications::public_link_removals(previous, current),
         ),
     ] {
-        effects.extend(
-            changes
-                .into_iter()
-                .map(|(path, _target)| PublicationEffect {
-                    action,
-                    path: path.to_string_lossy().into_owned(),
-                    previous_generation_id: previous_id.map(str::to_owned),
-                    next_generation_id: Some(current_id.to_owned()),
-                }),
-        );
+        effects.extend(changes.into_iter().map(|(path, _target)| {
+            PublicationEffect {
+                action,
+                path: path.to_string_lossy().into_owned(),
+                // A created path has no previous owner, and a removed
+                // one no next owner; the installer refuses either claim.
+                previous_generation_id: (action == "remove")
+                    .then(|| previous_id.map(str::to_owned))
+                    .flatten(),
+                next_generation_id: (action == "create").then(|| current_id.to_owned()),
+            }
+        }));
     }
     effects.sort_by(|left, right| left.path.cmp(&right.path));
     effects
@@ -199,7 +205,35 @@ fn active_runtime_requires_recovery(snapshot: &StateSnapshot) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::install_model::tests::generation;
     use crate::lifecycle_contract::Operation;
+
+    /// The installer refuses a created path that names a previous owner, and
+    /// a removed one that names a next owner. An update that added a manual
+    /// page was refused by exactly that rule.
+    #[test]
+    fn an_update_gives_each_changed_path_one_owner() {
+        let previous = generation(1);
+        let mut current = generation(2);
+        current.artifacts[0].relative_path = "remap".to_owned();
+        for (from, to, action) in [
+            (&previous, &current, "create"),
+            (&current, &previous, "remove"),
+        ] {
+            let changes = super::update_publications(from, to, Some("old"), "new");
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].action, action);
+            let creates = action == "create";
+            assert_eq!(
+                changes[0].previous_generation_id.as_deref(),
+                (!creates).then_some("old")
+            );
+            assert_eq!(
+                changes[0].next_generation_id.as_deref(),
+                creates.then_some("new")
+            );
+        }
+    }
 
     #[test]
     fn install_and_update_disclose_distinct_runtime_effects() {

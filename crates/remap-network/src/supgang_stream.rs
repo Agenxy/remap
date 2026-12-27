@@ -15,12 +15,14 @@
 //! out briefly with [`SupgangStreams::open_patiently`] instead of failing
 //! the request at once (ADR-0040).
 
+use std::ffi::OsString;
 use std::fmt;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use nix::unistd::Uid;
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -122,17 +124,12 @@ impl Reply {
 }
 
 impl SupgangStreams {
-    /// The endpoint at Supgang's default macOS state directory, when it
-    /// exists. `None` elsewhere: a stream is then never attempted.
+    /// The endpoint in this user's Supgang state directory, when it exists.
+    /// `None` without Supgang: a stream is then never attempted.
     #[must_use]
     pub fn discover() -> Option<Self> {
-        let home = PathBuf::from(std::env::var_os("HOME")?);
-        let socket = home
-            .join("Library")
-            .join("Application Support")
-            .join("org.agenxy.supgang")
-            .join("control.sock");
-        Self::existing(socket)
+        let state = state_directory(cfg!(target_os = "macos"), std::env::var_os)?;
+        Self::existing(state.join("control.sock"))
     }
 
     /// The endpoint at `socket` if that socket exists now.
@@ -158,7 +155,7 @@ impl SupgangStreams {
             .await
             .map_err(|_| StreamError::Unavailable)?;
         let peer = stream.peer_cred().map_err(|_| StreamError::WrongOwner)?;
-        if peer.uid() != owner || !owned_by_home_user(owner) {
+        if peer.uid() != owner || owner != Uid::effective().as_raw() {
             return Err(StreamError::WrongOwner);
         }
         let frame = request_frame(node, service).ok_or(StreamError::Malformed)?;
@@ -254,17 +251,70 @@ fn owner_of(path: &Path) -> io::Result<u32> {
     std::fs::symlink_metadata(path).map(|metadata| metadata.uid())
 }
 
-/// The socket's owner must be the user whose home this process runs in, so a
-/// socket planted by someone else is refused before any byte is sent.
-fn owned_by_home_user(owner: u32) -> bool {
-    std::env::var_os("HOME")
-        .and_then(|home| owner_of(Path::new(&home)).ok())
-        .is_some_and(|home_owner| home_owner == owner)
+/// Where Supgang keeps this user's state, by Supgang's own rules, so the
+/// endpoint found here is the one the `supgang` command would use.
+fn state_directory(
+    macos: bool,
+    variable: impl Fn(&'static str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    let set = |name| variable(name).filter(|value| !value.is_empty());
+    if let Some(chosen) = set("SUPGANG_STATE_DIR") {
+        return Some(PathBuf::from(chosen));
+    }
+    if macos {
+        return set("HOME").map(|home| {
+            PathBuf::from(home).join("Library/Application Support/org.agenxy.supgang")
+        });
+    }
+    set("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .map(|state| state.join("supgang"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Reply, StreamError, request_frame};
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    use super::{Reply, StreamError, request_frame, state_directory};
+
+    #[test]
+    fn the_endpoint_is_looked_for_where_supgang_keeps_its_state() {
+        let found = |macos, set: &[(&str, &str)]| {
+            state_directory(macos, |name| {
+                set.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| OsString::from(value))
+            })
+        };
+        let home = ("HOME", "/home/ada");
+        assert_eq!(
+            found(true, &[home]),
+            Some(PathBuf::from(
+                "/home/ada/Library/Application Support/org.agenxy.supgang"
+            ))
+        );
+        assert_eq!(
+            found(false, &[home]),
+            Some(PathBuf::from("/home/ada/.local/state/supgang"))
+        );
+        assert_eq!(
+            found(false, &[home, ("XDG_STATE_HOME", "/state")]),
+            Some(PathBuf::from("/state/supgang"))
+        );
+        assert_eq!(
+            found(false, &[home, ("XDG_STATE_HOME", "")]),
+            Some(PathBuf::from("/home/ada/.local/state/supgang"))
+        );
+        for macos in [true, false] {
+            assert_eq!(
+                found(macos, &[home, ("SUPGANG_STATE_DIR", "/chosen")]),
+                Some(PathBuf::from("/chosen"))
+            );
+            assert_eq!(found(macos, &[]), None);
+        }
+    }
 
     fn refusal(json: &str) -> Option<StreamError> {
         serde_json::from_str::<Reply>(json)

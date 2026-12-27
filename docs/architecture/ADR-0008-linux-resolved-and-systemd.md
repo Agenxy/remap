@@ -234,7 +234,7 @@ bounded UTF-8 regular files; LICENSE and NOTICE must be byte-identical to the
 canonical project files.
 
 One atomic `current` symlink publishes the generation. Exact owned symlinks
-expose the CLI, 22 manpages, Bash/Fish/Zsh completions, LICENSE, NOTICE, and five
+expose the CLI, 24 manpages, Bash/Fish/Zsh completions, LICENSE, NOTICE, and five
 systemd unit definitions. Five definition links and five matching target-wants
 links are one exact create-only publication set; no D-Bus enable operation may
 replace an existing owner. Update keeps the active and immediately previous
@@ -283,7 +283,7 @@ ephemeral authority disappears only with the operating system's `/run` lifecycle
 The public source workflow never executes a user-writable helper as root. It
 opens and reviews the built helper, stages the exact SHA-256-matched bytes with
 absolute operating-system tools into an unpredictable, exclusive root-owned
-directory under `/run`, pins the destination inode and metadata, and rechecks
+directory under `/usr/lib`, pins the destination inode and metadata, and rechecks
 that identity before and after every invocation. The bootstrap directory and
 helper are removed only after their exact identities are revalidated. Any
 unknown helper outcome is reported as requiring explicit recovery.
@@ -296,14 +296,21 @@ The bootstrap holds advisory leases across staging, execution, and cleanup;
 native inspection excludes a live helper. `make recover` separately previews
 and token-binds each exact inactive path, revalidates it while holding the
 native lifecycle and runtime locks, removes only that helper and directory,
-and durably synchronizes `/run`.
+and durably synchronizes `/usr/lib`.
+
+Amended 2026-12-27: the helper was staged under `/run`, which Ubuntu and Debian
+mount `noexec`, so a source install could not start its own helper on a stock
+host. `/usr/lib` is root-owned on every supported distribution and holds
+programs. `make setup-install` refuses a `noexec` staging filesystem before any
+build. Unlike `/run`, it survives a restart, so `make recover` also covers a
+helper left behind by a power loss, including one whose copy did not finish.
 
 The reviewed helper is copied into an anonymous sealable Linux file, sealed
 against write, growth, shrink, and further seal changes, and revalidated by
 descriptor before its `/proc/<pid>/fd/<fd>` path is given to the absolute GNU
 install tool. The original user path is never the privileged copy source.
 
-The same authority extends to generation inputs. The workflow opens all 26
+The same authority extends to generation inputs. The workflow opens all 32
 binary and asset sources with no-follow semantics, requires one hard link and
 non-writable exact metadata, and holds every descriptor through preview,
 approval, and commit. A language-neutral SHA-256 manifest covers the sorted

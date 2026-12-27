@@ -20,6 +20,18 @@ platform claims separate.
   it while it refreshes in the background, asks Supgang once per computer
   however many requests arrive, and never uses a record after it expires
   (ADR-0042).
+- Installing on Linux works on a standard Ubuntu or Debian computer. The
+  installer kept its temporary helper in `/run`, where those systems do not
+  let programs start, so `make install` stopped before its preview. It now
+  uses `/usr/lib`, checks this before building, and says what went wrong if
+  the helper cannot start (ADR-0008).
+- Names that lead to another computer through Supgang now work on an
+  installed Linux Remap, for web services and for whole computers, including
+  ports below 1024 such as `web=80`. Supgang stays optional. For this the
+  Remap service can read its own account's home directory, and no other
+  (ADR-0045).
+- On Linux, `remap system status` and the install, update and removal previews
+  are readable text. `--json` still prints the full record.
 - `remap console` opens a full-screen terminal interface. `remap web` serves
   the same interface in a browser on `127.0.0.1` until you stop it. Both show
   status and every mapping live, and add, edit, turn on or off, remove, and

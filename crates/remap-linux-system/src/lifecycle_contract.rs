@@ -491,6 +491,7 @@ fn install_publications(
             previous,
             next,
         ));
+        sort_publications(&mut publications);
     }
     let publication_link_count = publications.len();
     if operation == Operation::Install {

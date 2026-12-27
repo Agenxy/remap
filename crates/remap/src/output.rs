@@ -139,7 +139,7 @@ fn write_doctor(writer: &mut dyn Write, report: &DoctorReport) -> io::Result<()>
     ) {
         writeln!(
             writer,
-            "The system resolver is not returning Remap's answer. On macOS, `remap system status` says why and whether it comes back by itself."
+            "The system resolver is not returning Remap's answer. `remap system status` says why and whether it comes back by itself."
         )?;
     }
     if report.dns_upstream.is_some() {
@@ -511,7 +511,7 @@ fn write_warnings(writer: &mut dyn Write, warnings: &[String]) -> io::Result<()>
     Ok(())
 }
 
-fn terminal_text(value: &str) -> Cow<'_, str> {
+pub(crate) fn terminal_text(value: &str) -> Cow<'_, str> {
     if !value.chars().any(terminal_unsafe) {
         return Cow::Borrowed(value);
     }

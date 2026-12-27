@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Every unit Remap installs names itself in `systemctl status` and the journal.
 
+use std::path::Path;
+
 use remap_linux::{
     LinkIndex, LinuxError, LinuxErrorKind, LinuxResult, ResolverLinkManager,
     ResolverSupervisorIdentity, ResolverSupervisorLink, ServiceIdentity, SocketContract,
@@ -34,6 +36,46 @@ fn each_service_logs_under_its_own_unit_name() -> LinuxResult<()> {
     assert!(resolver.contains("\nDescription=Remap DNS resolver supervisor\n"));
     // The supervisor's executable is remap-linux-system; the journal names the unit.
     assert!(resolver.contains("\nSyslogIdentifier=remap-resolver\n"));
+    Ok(())
+}
+
+#[test]
+fn the_daemon_sees_no_home_but_its_own_accounts() -> LinuxResult<()> {
+    let identity = ServiceIdentity::new("ada", "ada", "/usr/libexec/remap/remapd")?;
+    let service = |identity: &ServiceIdentity| {
+        SystemdUnitSet::generate(identity, &SocketContract::remap())
+            .map(|units| units.service().to_owned())
+    };
+    assert!(service(&identity)?.contains("\nProtectHome=yes\n"));
+
+    let open = service(&identity.clone().with_home(Path::new("/home/ada")))?;
+    assert!(open.contains(concat!(
+        "\nTemporaryFileSystem=/home:ro,mode=0755\n",
+        "InaccessiblePaths=-/root -/run/user\n",
+        "BindReadOnlyPaths=-/home/ada\n",
+        "ProtectHostname=yes\n",
+    )));
+
+    // systemd follows links as root, so a source the account could swap for a
+    // link would show it another account's files.
+    assert_eq!(open.matches("BindReadOnlyPaths").count(), 1);
+
+    // Nothing that a unit file could read as something else opens a home.
+    for unsafe_home in [
+        "/",
+        "/home",
+        "home/ada",
+        "/root",
+        "/home/..",
+        "/srv/ada",
+        "/home/ada b",
+        "/home/%u",
+        "/home/a:/etc",
+    ] {
+        let closed = service(&identity.clone().with_home(Path::new(unsafe_home)))?;
+        assert!(closed.contains("\nProtectHome=yes\n"), "{unsafe_home}");
+        assert!(!closed.contains("BindReadOnlyPaths"), "{unsafe_home}");
+    }
     Ok(())
 }
 

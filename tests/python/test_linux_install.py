@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import copy
 import io
-import json
 import subprocess
 import tempfile
 import unittest
@@ -26,7 +25,6 @@ from tools.remap_linux_protocol import (
     LinkCandidate,
     LinuxStatus,
     approval_token,
-    helper_error,
     installed_publication_paths,
     lifecycle_status,
     preview_has_effects,
@@ -67,24 +65,6 @@ class LinuxLifecycleProtocolTests(unittest.TestCase):
         self.assertIn("systemd_resolved", rendered)
         self.assertIn("2 (enp0s1, network_manager, supported_primary)", rendered)
         self.assertIn("Verified interrupted lifecycle state: none", rendered)
-
-    def test_helper_error_rejects_unknown_v1_fields(self) -> None:
-        document: dict[str, object] = {
-            "command": "status",
-            "error": {
-                "category": "permission_denied",
-                "hint": "request authorization",
-                "message": "root is required",
-            },
-            "ok": False,
-            "schemaVersion": 1,
-        }
-        encoded = json.dumps(document).encode()
-        self.assertIn("permission_denied", helper_error(encoded, 1))
-        document["unknown"] = True
-        self.assertIn(
-            "no valid diagnostic", helper_error(json.dumps(document).encode(), 1)
-        )
 
     def test_inspect_renders_required_typed_state_residue(self) -> None:
         document = status_document(active=False)
@@ -213,7 +193,7 @@ class LinuxLifecycleProtocolTests(unittest.TestCase):
         rendered = render_recovery_preview(document)
 
         self.assertIn("Verified bootstrap crash residues: 1", rendered)
-        self.assertIn(f"/run/remap-bootstrap-{'a' * 32}", rendered)
+        self.assertIn(f"/usr/lib/remap-bootstrap-{'a' * 32}", rendered)
         self.assertIn("mode 0711, owner 0:0", rendered)
         self.assertIn("mode 0555, owner 0:0, links 1, bytes 4096", rendered)
         self.assertIn(f"Helper SHA-256: {'d' * 64}", rendered)
@@ -237,7 +217,7 @@ class LinuxLifecycleProtocolTests(unittest.TestCase):
         malformed.append(recovery_document([unknown]))
 
         mismatched = copy.deepcopy(first)
-        helper_payload(mismatched)["path"] = "/run/remap-bootstrap-" + "f" * 32
+        helper_payload(mismatched)["path"] = "/usr/lib/remap-bootstrap-" + "f" * 32
         malformed.append(recovery_document([mismatched]))
 
         unsafe_mode = copy.deepcopy(first)
@@ -371,7 +351,7 @@ class LinuxLifecycleOrchestratorTests(unittest.TestCase):
 
     def test_pinned_root_helper_is_the_only_sudo_execution_target(self) -> None:
         helper = TrustedHelper(
-            path=Path("/run/remap-bootstrap-safe/remap-linux-system"),
+            path=Path("/usr/lib/remap-bootstrap-safe/remap-linux-system"),
             identity=file_identity(),
         )
         completed = subprocess.CompletedProcess[bytes](args=(), returncode=0)
@@ -399,7 +379,7 @@ class LinuxLifecycleOrchestratorTests(unittest.TestCase):
 
     def test_helper_drift_after_sudo_is_rejected_before_output_is_trusted(self) -> None:
         helper = TrustedHelper(
-            path=Path("/run/remap-bootstrap-safe/remap-linux-system"),
+            path=Path("/usr/lib/remap-bootstrap-safe/remap-linux-system"),
             identity=file_identity(),
         )
         completed = subprocess.CompletedProcess[bytes](args=(), returncode=0)
@@ -425,7 +405,7 @@ class LinuxLifecycleOrchestratorTests(unittest.TestCase):
 
     def test_helper_timeout_reports_unknown_outcome_and_requires_recovery(self) -> None:
         helper = TrustedHelper(
-            path=Path("/run/remap-bootstrap-safe/remap-linux-system"),
+            path=Path("/usr/lib/remap-bootstrap-safe/remap-linux-system"),
             identity=file_identity(),
         )
         timeout = subprocess.TimeoutExpired(str(helper.path), 120)
@@ -921,7 +901,7 @@ def state_recovery_document() -> dict[str, object]:
 
 
 def bootstrap_residue(suffix: str) -> dict[str, object]:
-    directory = f"/run/remap-bootstrap-{suffix * 32}"
+    directory = f"/usr/lib/remap-bootstrap-{suffix * 32}"
     xattr = {
         "byteLength": 32,
         "digest": list(range(32)),
