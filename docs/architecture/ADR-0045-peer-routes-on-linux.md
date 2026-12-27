@@ -55,8 +55,13 @@ only Supgang's state and two program directories, and independent review found
 it unsafe. systemd mounts as root and follows links, so the account could
 replace such a directory with a link into another account's private home and
 then read files there through the service. This was reproduced on Ubuntu 24.04.
-`/home/ada` itself is safe because its parent belongs to root, and a link
-inside it leads nowhere in the service's view.
+`/home/ada` itself is safe because its parent belongs to root. A link inside
+it to another account's home leads nowhere in the service's view, and one to
+any other place opens only what the account could open anyway.
+
+A home that is mounted only at login, as with systemd-homed, may be missing
+when the service starts. Peer routes then fail until
+`sudo systemctl restart remapd`.
 
 `ProtectHome=tmpfs` looks equivalent to the first line and is not. The `/home`
 it makes is writable by every account, and Supgang refuses state below such a

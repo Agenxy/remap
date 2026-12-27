@@ -492,7 +492,7 @@ def inspect_bootstrap_residue() -> None:
                 + f"{terminal_text(str(directory))}."
             )
             continue
-        if stat.S_IMODE(information.st_mode) != 0o555:
+        if stat.S_IMODE(information.st_mode) != 0o555 or information.st_size == 0:
             _require_interrupted_helper(path, information)
             print(
                 "An interrupted copy of the installer helper is still at "

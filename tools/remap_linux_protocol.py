@@ -384,7 +384,9 @@ def removed_publication_paths(document: dict[str, object]) -> tuple[str, ...]:
 def helper_error(data: bytes, status: int) -> str:
     """Render a bounded structured native failure without terminal controls."""
     try:
-        document = decode_document(data, "native Linux helper error")
+        # The envelope is one line, and sudo may have warned before it.
+        lines = data.strip().splitlines() or [b""]
+        document = decode_document(lines[-1], "native Linux helper error")
         _require_exact_keys(document, ERROR_ENVELOPE_KEYS, "error envelope")
         detail = document.get("error")
         if (

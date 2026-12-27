@@ -104,17 +104,20 @@ impl HelperResponse {
         if self.success {
             return decode_envelope(&self.stdout, expected_command);
         }
-        decode_envelope(&self.stderr, expected_command).map_err(|_not_the_helper| {
-            let said = String::from_utf8_lossy(&self.stderr);
-            let line = said.lines().rfind(|line| !line.trim().is_empty());
-            Diagnostic::native_lifecycle(line.map_or_else(
-                || "the installed Linux helper stopped without saying why".to_owned(),
-                |line| {
-                    format!(
-                        "the installed Linux helper did not run: {}",
-                        terminal_text(line)
-                    )
-                },
+        // The envelope is one line, and sudo may have warned before it.
+        let said = String::from_utf8_lossy(&self.stderr);
+        let line = said
+            .lines()
+            .rfind(|line| !line.trim().is_empty())
+            .ok_or_else(|| {
+                Diagnostic::native_lifecycle(
+                    "the installed Linux helper stopped without saying why",
+                )
+            })?;
+        decode_envelope(line.as_bytes(), expected_command).map_err(|_not_the_helper| {
+            Diagnostic::native_lifecycle(format!(
+                "the installed Linux helper did not run: {}",
+                terminal_text(line)
             ))
         })
     }
@@ -510,8 +513,10 @@ mod tests {
             success: false,
         };
         let envelope = r#"{"schemaVersion":1,"ok":false,"command":"status","error":{"code":"x","message":"m","hint":"h"}}"#;
-        let document = failed(envelope).document("status").unwrap_or_default();
-        assert_eq!(document["error"]["message"], "m");
+        for warning in ["", "sudo: unable to resolve host lab\n"] {
+            let document = failed(&format!("{warning}{envelope}\n")).document("status");
+            assert_eq!(document.unwrap_or_default()["error"]["message"], "m");
+        }
         let refused = failed("\nsudo: a password is required\u{1b}[2J\n").document("status");
         let message = refused
             .err()

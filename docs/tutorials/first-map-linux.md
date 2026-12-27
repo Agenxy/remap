@@ -127,8 +127,9 @@ table inet remap_accounts {
 }
 ```
 
-Load it with `sudo nft -f FILE`, and add it to `/etc/nftables.conf` to keep it
-after a restart. The account can still look up a mapped name through the system
+Load it with `sudo nft -f FILE`. To keep it after a restart, add it to
+`/etc/nftables.conf` and run `sudo systemctl enable nftables`, which Ubuntu
+leaves off. The account can still look up a mapped name through the system
 resolver and learn its address. What it can then reach is decided by your other
 rules. The match is on the account that opens the connection, so a container
 running as another account needs its own rule.

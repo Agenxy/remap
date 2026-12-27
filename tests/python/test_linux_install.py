@@ -81,6 +81,8 @@ class LinuxLifecycleProtocolTests(unittest.TestCase):
         }
         encoded = json.dumps(document).encode()
         self.assertIn("permission_denied", helper_error(encoded, 1))
+        warned = b"sudo: unable to resolve host lab\n" + encoded + b"\n"
+        self.assertIn("permission_denied", helper_error(warned, 1))
         document["unknown"] = True
         self.assertIn(
             "no valid diagnostic", helper_error(json.dumps(document).encode(), 1)
