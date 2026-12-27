@@ -50,6 +50,9 @@ const MANPAGES: [&str; 24] = [
     "remap.1",
 ];
 const PRODUCT_DOCUMENT_DIRECTORY: &str = "/usr/share/doc/remap";
+/// Everything one generation holds: the three programs, the manual, three
+/// shell completions, LICENSE and NOTICE, and the five systemd units.
+pub(crate) const ARTIFACT_COUNT: usize = 3 + MANPAGES.len() + 3 + 2 + 5;
 pub(crate) const PUBLIC_DIRECTORY_PATHS: [&str; 10] = [
     "/usr/share/bash-completion",
     "/usr/share/bash-completion/completions",
