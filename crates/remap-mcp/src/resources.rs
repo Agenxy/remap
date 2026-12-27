@@ -317,7 +317,7 @@ mod tests {
             "SERVFAIL",
             "reachable from anything on this computer that can open a loopback TCP",
             "protects itself",
-            "CAP_NET_BIND_SERVICE",
+            "below 1024 included",
         ] {
             assert!(HELP.contains(fact), "help omits {fact}");
         }
