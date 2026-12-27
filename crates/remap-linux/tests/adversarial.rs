@@ -865,7 +865,10 @@ fn generated_units_are_loopback_only_and_drop_process_privilege() -> LinuxResult
     let identity = ServiceIdentity::new("remap", "remap", "/usr/libexec/remap/remapd")?;
     let units = SystemdUnitSet::generate(&identity, &SocketContract::remap())?;
     assert!(units.service().contains("User=remap\nGroup=remap"));
-    assert!(units.service().contains("CapabilityBoundingSet=\n"));
+    // Ports below 1024 on a peer's own loopback address, and nothing else.
+    assert!(units.service().contains(
+        "\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n"
+    ));
     assert!(units.service().contains("NoNewPrivileges=yes"));
     assert!(units.service().contains("ProtectSystem=strict"));
     assert!(!units.service().contains("User=root"));

@@ -2105,6 +2105,7 @@ dependencies = [
  "remap-network",
  "remap-protocol",
  "remap-registry",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

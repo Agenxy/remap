@@ -301,13 +301,12 @@ impl ServiceIdentity {
     }
 
     /// Lets the daemon reach the optional Supgang provider in `home`
-    /// (ADR-0045). A home whose path a unit file cannot carry unambiguously
-    /// is left closed: Remap then works without peer routes.
+    /// (ADR-0045). A home outside `/home`, or whose path a unit file cannot
+    /// carry unambiguously, changes nothing.
     #[must_use]
     pub fn with_home(mut self, home: &Path) -> Self {
-        let is_account_home = home
-            .parent()
-            .is_some_and(|parent| parent.parent().is_some());
+        let is_account_home =
+            home.parent() == Some(Path::new("/home")) && home.file_name().is_some();
         self.home = (is_account_home && valid_executable(home)).then(|| home.to_owned());
         self
     }
@@ -436,7 +435,7 @@ fn render_service(
     });
     let home = render_home(identity.home.as_deref());
     format!(
-        "[Unit]\nDescription=Remap local name and service router\nDocumentation=https://github.com/agenxy/remap\nRequires={sockets}\nAfter=network.target {sockets}\n\n[Service]\nType=simple\nUser={}\nGroup={}\n{authorization}ExecStart={} --systemd-sockets --data-dir /var/lib/remap --dns-listen 127.0.0.1:53 --http-listen 127.0.0.1:80\nSockets={sockets}\nSyslogIdentifier=remapd\nRuntimeDirectory=remap\nRuntimeDirectoryMode=0700\nStateDirectory=remap\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nCapabilityBoundingSet=\nAmbientCapabilities=\nPrivateDevices=yes\nPrivateTmp=yes\nProtectClock=yes\nProtectControlGroups=yes\n{home}ProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectSystem=strict\nLockPersonality=yes\nMemoryDenyWriteExecute=yes\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nRestrictNamespaces=yes\nRestrictRealtime=yes\nSystemCallArchitectures=native\n\n[Install]\nWantedBy=multi-user.target\n",
+        "[Unit]\nDescription=Remap local name and service router\nDocumentation=https://github.com/agenxy/remap\nRequires={sockets}\nAfter=network.target {sockets}\n\n[Service]\nType=simple\nUser={}\nGroup={}\n{authorization}ExecStart={} --systemd-sockets --data-dir /var/lib/remap --dns-listen 127.0.0.1:53 --http-listen 127.0.0.1:80\nSockets={sockets}\nSyslogIdentifier=remapd\nRuntimeDirectory=remap\nRuntimeDirectoryMode=0700\nStateDirectory=remap\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\nAmbientCapabilities=CAP_NET_BIND_SERVICE\nPrivateDevices=yes\nPrivateTmp=yes\nProtectClock=yes\nProtectControlGroups=yes\n{home}ProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectSystem=strict\nLockPersonality=yes\nMemoryDenyWriteExecute=yes\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nRestrictNamespaces=yes\nRestrictRealtime=yes\nSystemCallArchitectures=native\n\n[Install]\nWantedBy=multi-user.target\n",
         identity.account,
         identity.group,
         identity.executable.display()
@@ -450,7 +449,10 @@ fn render_home(home: Option<&Path>) -> String {
     let Some(home) = home else {
         return "ProtectHome=yes\n".to_owned();
     };
-    let mut lines = "ProtectHome=tmpfs\n".to_owned();
+    // Not ProtectHome=tmpfs: that /home is writable by every account, and
+    // Supgang refuses state below a directory another account can write.
+    let mut lines =
+        "TemporaryFileSystem=/home:ro,mode=0755\nInaccessiblePaths=-/root -/run/user\n".to_owned();
     for directory in SUPGANG_DIRECTORIES {
         lines.push_str("BindReadOnlyPaths=-");
         lines.push_str(&home.join(directory).to_string_lossy());

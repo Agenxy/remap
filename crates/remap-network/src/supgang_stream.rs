@@ -128,7 +128,7 @@ impl SupgangStreams {
     /// `None` without Supgang: a stream is then never attempted.
     #[must_use]
     pub fn discover() -> Option<Self> {
-        let state = state_directory(cfg!(target_os = "macos"), |name| std::env::var_os(name))?;
+        let state = state_directory(cfg!(target_os = "macos"), std::env::var_os)?;
         Self::existing(state.join("control.sock"))
     }
 

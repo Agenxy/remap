@@ -124,17 +124,17 @@ machine and the TCP services its name reaches, on any network (ADR-0033).
   every listed port. Otherwise it fails with SERVFAIL, and `remap status`
   and `remap doctor` name each port that is not held and why, so a
   connection never reaches another service on this machine in its place.
-- **Every listed port is reachable from anything on this Mac that can open
+- **Every listed port is reachable from anything on this computer that can open
   a loopback TCP connection**, including other accounts and web pages whose
   browser resolves names itself, and it is carried with your Supgang
   identity. List only services the peer protects itself, such as ssh.
 - On macOS the installed helper reserves the address and creates each
   listening socket as root, so ports below 1024 such as `ssh=22` work even
   beside Remote Login's sshd; until it has, the cause is `awaiting-socket`.
-  On Linux `remapd` binds the ports itself: a port below 1024 needs
-  `CAP_NET_BIND_SERVICE`, and a port that a service already listens on at
-  every address cannot be held, so the name fails rather than reach that
-  service. Choose a free port above 1023 there, such as `ssh=2222`.
+  On Linux the installed `remapd` binds the ports itself, below 1024
+  included. A port that a service already listens on at every address cannot
+  be held, so the name fails rather than reach that service. An ssh server
+  usually holds 22 that way: choose a free port there, such as `ssh=2222`.
 
 `get`, `list`, `preview` and the receipt show the address (`peer_address` in
 JSON), the peer and each service's local endpoint.

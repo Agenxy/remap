@@ -295,7 +295,9 @@ fn validate_runtime(runtime: &File) -> io::Result<()> {
         || metadata.gid() != 0
         || metadata.mode() & 0o022 != 0
     {
-        return Err(conflict("the Linux helper staging directory has unsafe metadata"));
+        return Err(conflict(
+            "the Linux helper staging directory has unsafe metadata",
+        ));
     }
     let _attributes = xattr_identity(runtime)?;
     Ok(())

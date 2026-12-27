@@ -29,6 +29,10 @@ fn run(arguments: Vec<OsString>) -> Result<(), Diagnostic> {
     let Some(config) = parse_config(arguments)? else {
         return Ok(());
     };
+    #[cfg(target_os = "linux")]
+    if config.systemd_sockets {
+        withhold_capabilities_from_children()?;
+    }
     let notice = config.startup_notice(std::io::stderr().is_terminal());
     let daemon = remapd::bootstrap(config)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -37,6 +41,21 @@ fn run(arguments: Vec<OsString>) -> Result<(), Diagnostic> {
         .map_err(runtime_error)?;
     eprintln!("{notice}");
     runtime.block_on(daemon.run())
+}
+
+/// The unit grants the right to listen on ports below 1024 (ADR-0046). It is
+/// for this process, never for the `supgang` command it runs, and has to be
+/// dropped before any other thread starts, because each thread has its own.
+#[cfg(target_os = "linux")]
+fn withhold_capabilities_from_children() -> Result<(), Diagnostic> {
+    rustix::thread::clear_ambient_capability_set().map_err(|_error| {
+        Diagnostic::new(
+            "E_RUNTIME_START",
+            "remapd could not withhold its own rights from the programs it runs",
+            Some("check that the kernel supports ambient capabilities".to_owned()),
+            false,
+        )
+    })
 }
 
 fn parse_config(arguments: Vec<OsString>) -> Result<Option<DaemonConfig>, Diagnostic> {

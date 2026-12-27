@@ -50,7 +50,8 @@ fn the_daemon_sees_only_supgang_in_its_users_home() -> LinuxResult<()> {
 
     let open = service(&identity.clone().with_home(Path::new("/home/ada")))?;
     assert!(open.contains(concat!(
-        "\nProtectHome=tmpfs\n",
+        "\nTemporaryFileSystem=/home:ro,mode=0755\n",
+        "InaccessiblePaths=-/root -/run/user\n",
         "BindReadOnlyPaths=-/home/ada/.local/state/supgang\n",
         "BindReadOnlyPaths=-/home/ada/.local/bin\n",
         "BindReadOnlyPaths=-/home/ada/.cargo/bin\n",
@@ -62,6 +63,9 @@ fn the_daemon_sees_only_supgang_in_its_users_home() -> LinuxResult<()> {
         "/",
         "/home",
         "home/ada",
+        "/root",
+        "/home/..",
+        "/srv/ada",
         "/home/ada b",
         "/home/%u",
         "/home/a:/etc",

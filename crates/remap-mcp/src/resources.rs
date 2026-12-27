@@ -79,13 +79,13 @@ machine one name that works on any network. Example: `pro.agenxy.internal` mappe
 - Each connection to that address and a listed port is carried through Supgang's local
   stream to the peer's exposed service. TCP only: UDP and services the owner has not
   exposed are not reachable, and Supgang decides whether each stream opens.
-- Every listed port is reachable from anything on this Mac that can open a loopback TCP
+- Every listed port is reachable from anything on this computer that can open a loopback TCP
   connection, including other accounts and web pages, and is carried with this user's
   Supgang identity. List only services the peer protects itself, such as ssh.
 - On macOS the installed helper reserves the address and creates the listening sockets as
-  root, so `ssh=22` works beside Remote Login. On Linux `remapd` binds them itself: ports
-  below 1024 need `CAP_NET_BIND_SERVICE`, and a port another service holds on every
-  address cannot be held, so the name fails instead.
+  root, so `ssh=22` works beside Remote Login. On Linux the installed `remapd` binds them
+  itself, below 1024 included, but a port another service holds on every address, as an
+  ssh server usually holds 22, cannot be held, so the name fails instead.
 
 ## Choosing names
 
@@ -315,7 +315,7 @@ mod tests {
             "127.77.0.0/16",
             "peer_address",
             "SERVFAIL",
-            "reachable from anything on this Mac that can open a loopback TCP",
+            "reachable from anything on this computer that can open a loopback TCP",
             "protects itself",
             "CAP_NET_BIND_SERVICE",
         ] {

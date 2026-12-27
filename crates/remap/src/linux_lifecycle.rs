@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::cli::SystemLifecycleCommand;
 use crate::diagnostic::Diagnostic;
+use crate::output::terminal_text;
 
 const SUDO: &str = "/usr/bin/sudo";
 const NATIVE_HELPER: &str = "/usr/libexec/remap/current/remap-linux-system";
@@ -28,7 +29,7 @@ fn status(json: bool) -> Result<u8, Diagnostic> {
     if !response.success {
         return emit_failure(&document, json, response.code);
     }
-    emit_success(&document, "Linux native status", json)?;
+    emit_success(&document, "Remap status", json)?;
     Ok(0)
 }
 
@@ -50,7 +51,11 @@ fn mutate(command: SystemLifecycleCommand, json: bool, recovery: bool) -> Result
         return emit_failure(&document, json, preview.code);
     }
     let approval = validated_preview(&document, expected_preview)?;
-    emit_success(&document, &format!("Linux {operation} preview"), json)?;
+    emit_success(
+        &document,
+        &format!("To {operation} Remap, this will:"),
+        json,
+    )?;
     if !approval.has_effects {
         return Ok(0);
     }
@@ -78,7 +83,7 @@ fn mutate(command: SystemLifecycleCommand, json: bool, recovery: bool) -> Result
     }
     emit_success(
         &committed_document,
-        &format!("Linux {operation} complete"),
+        &format!("Remap {operation} finished:"),
         json,
     )?;
     Ok(0)
@@ -242,10 +247,95 @@ fn emit_success(document: &Value, heading: &str, json: bool) -> Result<(), Diagn
         return write_json(io::stdout().lock(), document);
     }
     let data = document.get("data").ok_or_else(invalid_response)?;
-    let rendered = serde_json::to_string_pretty(data).map_err(|_error| invalid_response())?;
-    let mut stdout = io::stdout().lock();
-    writeln!(stdout, "{heading}\n{rendered}")
+    io::stdout()
+        .lock()
+        .write_all(render(heading, data)?.as_bytes())
         .map_err(|error| lifecycle_error("write the Linux lifecycle response", &error))
+}
+
+/// A status, or the effects of a preview or a finished change, as a person
+/// reads them. `--json` carries every field.
+fn render(heading: &str, data: &Value) -> Result<String, Diagnostic> {
+    if let Some(state) = text(data, "installationState") {
+        return Ok(render_status(state, data));
+    }
+    let mut lines = vec![heading.to_owned()];
+    let effects = data
+        .get("effects")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid_response)?;
+    if effects.is_empty() {
+        lines.push("  Nothing to change.".to_owned());
+    }
+    for effect in effects.iter().filter_map(Value::as_str) {
+        lines.push(format!("  - {}", terminal_text(effect)));
+    }
+    let publications = data.get("publications").and_then(Value::as_array);
+    for change in publications.into_iter().flatten() {
+        if let (Some(action), Some(path)) = (text(change, "action"), text(change, "path")) {
+            lines.push(format!(
+                "  - {} {}",
+                terminal_text(action),
+                terminal_text(path)
+            ));
+        }
+    }
+    lines.push(String::new());
+    Ok(lines.join("\n"))
+}
+
+fn render_status(state: &str, data: &Value) -> String {
+    let installed = text(data, "activeGenerationID").map_or_else(
+        || "not installed".to_owned(),
+        |generation| format!("installed ({})", terminal_text(generation)),
+    );
+    let services = data.get("services").and_then(Value::as_array);
+    let running = services
+        .into_iter()
+        .flatten()
+        .filter(|service| text(service, "state") == Some("active"));
+    let hint = text(data, "hint");
+    let recovery = data.get("recoveryRequired").and_then(Value::as_bool) != Some(false);
+    // On an active installation the helper has something to say only while
+    // Remap DNS has stepped aside, so that is never a plain "active".
+    let dns = match (state, hint) {
+        ("active", None) => "active",
+        ("active", Some(_)) => "on, but this computer is using ordinary DNS",
+        _ => "not active",
+    };
+    let mut lines = vec![
+        format!("Remap is {installed}."),
+        format!(
+            "Services: {} of {} running",
+            running.count(),
+            services.map_or(0, Vec::len)
+        ),
+        format!("DNS: {dns}"),
+    ];
+    if let (Some(name), Some(manager)) = (text(data, "interfaceName"), text(data, "backend")) {
+        lines.push(format!(
+            "Network: {} ({})",
+            terminal_text(name),
+            match manager {
+                "systemd_networkd" => "systemd-networkd",
+                "network_manager" => "NetworkManager",
+                _ => "systemd-resolved",
+            }
+        ));
+    }
+    lines.push(format!(
+        "Recovery needed: {}",
+        if recovery { "yes" } else { "no" }
+    ));
+    if let Some(hint) = hint {
+        lines.push(format!("Note: {}", terminal_text(hint)));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn text<'value>(data: &'value Value, key: &str) -> Option<&'value str> {
+    data.get(key).and_then(Value::as_str)
 }
 
 fn emit_failure(document: &Value, json: bool, code: u8) -> Result<u8, Diagnostic> {
@@ -253,10 +343,18 @@ fn emit_failure(document: &Value, json: bool, code: u8) -> Result<u8, Diagnostic
         write_json(io::stdout().lock(), document)?;
     } else {
         let error = document.get("error").ok_or_else(invalid_response)?;
-        let rendered = serde_json::to_string_pretty(error).map_err(|_error| invalid_response())?;
-        writeln!(io::stderr().lock(), "Linux lifecycle failed\n{rendered}").map_err(
-            |write_error| lifecycle_error("write the Linux lifecycle failure", &write_error),
-        )?;
+        let message = text(error, "message").ok_or_else(invalid_response)?;
+        let next = text(error, "hint").map_or_else(String::new, |hint| {
+            format!("\nNext: {}", terminal_text(hint))
+        });
+        writeln!(
+            io::stderr().lock(),
+            "Remap could not finish: {}{next}",
+            terminal_text(message)
+        )
+        .map_err(|write_error| {
+            lifecycle_error("write the Linux lifecycle failure", &write_error)
+        })?;
     }
     Ok(code)
 }
@@ -293,7 +391,65 @@ fn lifecycle_error(operation: &str, error: &io::Error) -> Diagnostic {
 mod tests {
     use serde_json::json;
 
-    use super::{decode_envelope, valid_token, validated_preview};
+    use super::{decode_envelope, render, valid_token, validated_preview};
+
+    #[test]
+    fn a_status_reads_as_plain_lines() {
+        let mut data = json!({
+            "activeGenerationID": "bc0fea38-728a-8f70-b798-6f8e323fc34c",
+            "backend": "network_manager",
+            "hint": null,
+            "installationState": "active",
+            "interfaceName": "enp2s0",
+            "recoveryRequired": false,
+            "services": [
+                {"state": "active", "unit": "remapd.service"},
+                {"state": "inactive", "unit": "remapd-http.socket"},
+            ],
+        });
+        assert_eq!(
+            render("Remap status", &data).ok().as_deref(),
+            Some(concat!(
+                "Remap is installed (bc0fea38-728a-8f70-b798-6f8e323fc34c).\n",
+                "Services: 1 of 2 running\n",
+                "DNS: active\n",
+                "Network: enp2s0 (NetworkManager)\n",
+                "Recovery needed: no\n",
+            ))
+        );
+        data["hint"] = json!("ordinary DNS is in effect\u{1b}[2J");
+        let held = render("Remap status", &data).unwrap_or_default();
+        assert!(held.contains("DNS: on, but this computer is using ordinary DNS\n"));
+        assert!(held.contains("\nNote: ordinary DNS is in effect"));
+        assert!(!held.contains('\u{1b}'));
+
+        let absent = json!({
+            "activeGenerationID": null, "installationState": "absent",
+            "recoveryRequired": false, "services": [], "hint": null,
+        });
+        let absent = render("Remap status", &absent).unwrap_or_default();
+        assert!(absent.starts_with("Remap is not installed.\n"));
+        assert!(absent.contains("DNS: not active\n"));
+    }
+
+    #[test]
+    fn a_preview_lists_every_effect_and_path() {
+        let data = json!({
+            "effects": ["restore exact resolver state"],
+            "publications": [{"action": "remove", "path": "/usr/bin/remap"}],
+        });
+        assert_eq!(
+            render("To uninstall Remap, this will:", &data)
+                .ok()
+                .as_deref(),
+            Some(concat!(
+                "To uninstall Remap, this will:\n",
+                "  - restore exact resolver state\n",
+                "  - remove /usr/bin/remap\n",
+            ))
+        );
+        assert!(render("x", &json!({})).is_err());
+    }
 
     #[test]
     fn preview_requires_a_bounded_state_bound_token_and_safe_effects() {
