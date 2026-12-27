@@ -234,7 +234,7 @@ bounded UTF-8 regular files; LICENSE and NOTICE must be byte-identical to the
 canonical project files.
 
 One atomic `current` symlink publishes the generation. Exact owned symlinks
-expose the CLI, 22 manpages, Bash/Fish/Zsh completions, LICENSE, NOTICE, and five
+expose the CLI, 24 manpages, Bash/Fish/Zsh completions, LICENSE, NOTICE, and five
 systemd unit definitions. Five definition links and five matching target-wants
 links are one exact create-only publication set; no D-Bus enable operation may
 replace an existing owner. Update keeps the active and immediately previous
@@ -310,7 +310,7 @@ against write, growth, shrink, and further seal changes, and revalidated by
 descriptor before its `/proc/<pid>/fd/<fd>` path is given to the absolute GNU
 install tool. The original user path is never the privileged copy source.
 
-The same authority extends to generation inputs. The workflow opens all 26
+The same authority extends to generation inputs. The workflow opens all 32
 binary and asset sources with no-follow semantics, requires one hard link and
 non-writable exact metadata, and holds every descriptor through preview,
 approval, and commit. A language-neutral SHA-256 manifest covers the sorted

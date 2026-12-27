@@ -358,7 +358,7 @@ Decided:
    why. This holds on every platform. A name never reaches a local service in
    place of the peer.
 3. **On Linux, `remapd` binds its own listeners.** A port below 1024 needs
-   `CAP_NET_BIND_SERVICE`. A port a wildcard listener already holds cannot be
+   `CAP_NET_BIND_SERVICE`, which the installed service grants (ADR-0045). A port a wildcard listener already holds cannot be
    bound, and point 2 then keeps the name from answering.
 4. **Rebinding.** DNS drops any upstream answer inside `127.77.0.0/16`, so a
    remote name cannot be made to point at a reserved address through Remap's

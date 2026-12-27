@@ -2,8 +2,8 @@
 
 Remap has native Linux implementation vertical slices for a single explicit
 systemd-networkd- or NetworkManager-managed link exposed through
-systemd-resolved. The current transaction revision is not yet production-ready
-or live-accepted.
+systemd-resolved. It is installed from source; there is no signed Linux package
+yet.
 
 The implementation is split along privilege boundaries:
 
@@ -14,11 +14,11 @@ The implementation is split along privilege boundaries:
 - `remap-linux-system` is the narrow root lifecycle program. It installs,
   updates, rolls back, uninstalls, supervises resolver ownership, and delivers
   bounded upstream plans over a root-authenticated private Unix socket.
-- `remapd` runs as a dedicated non-root account. It adopts exact systemd-owned
+- `remapd` runs as the account that installed it, never as root. It adopts exact systemd-owned
   DNS and HTTP descriptors and continues to own mapping, DNS, HTTP, and control
   protocol behavior.
 
-The native installer publishes immutable generations, the `remap` command, 18
+The native installer publishes immutable generations, the `remap` command, 24
 manpages, Bash/Fish/Zsh completions, LICENSE, NOTICE, and hardened systemd units.
 Unit definitions and their target-wants links are exact create-only
 publications; D-Bus is used for reload, start, stop, and state observation, not

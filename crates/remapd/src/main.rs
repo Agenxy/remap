@@ -43,7 +43,7 @@ fn run(arguments: Vec<OsString>) -> Result<(), Diagnostic> {
     runtime.block_on(daemon.run())
 }
 
-/// The unit grants the right to listen on ports below 1024 (ADR-0046). It is
+/// The unit grants the right to listen on ports below 1024 (ADR-0045). It is
 /// for this process, never for the `supgang` command it runs, and has to be
 /// dropped before any other thread starts, because each thread has its own.
 #[cfg(target_os = "linux")]

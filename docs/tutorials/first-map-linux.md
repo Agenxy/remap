@@ -76,7 +76,7 @@ every privileged call and removes only that copy and directory on normal exit.
 The active helper remains leased, and `/usr/lib` is leased across staging and exact
 cleanup, so recovery cannot mistake current work for crash residue.
 
-The install preview prints the complete canonical SHA-256 manifest for all 26
+The install preview prints the complete canonical SHA-256 manifest for all 32
 descriptor-pinned binaries and assets. That digest remains pinned through
 approval and commit and is independently included in the native approval
 token. The bootstrap copy still cannot authorize installation.
