@@ -148,6 +148,7 @@ PYTHON_PATHS = (
     "tests/python/test_rehearsal_key.py",
     "tests/python/test_rehearsal_publish.py",
     "tests/python/test_linux_bootstrap.py",
+    "tests/python/test_linux_helper_errors.py",
     "tests/python/test_linux_install.py",
     "tests/python/test_linux_sources.py",
     "tests/python/test_macos_bootstrap.py",
