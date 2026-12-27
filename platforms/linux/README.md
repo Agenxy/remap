@@ -99,8 +99,18 @@ real NetworkManager 1.46 managed-device fixture exercised applied-connection
 compare-and-swap, normalized modern and legacy DNS fields, exact transition
 rebasing, restart, update pruning, failed-update rollback, and exact uninstall
 restoration without disturbing the original networkd uplink. Those results
-remain integration evidence, but the corresponding capability-3 update and
-NetworkManager matrices are still release gates.
+remain integration evidence.
+
+On 2026-12-27 the 0.2.2 source was run on a disposable Ubuntu 24.04 aarch64
+host, first with systemd-networkd and then with NetworkManager 1.46 managing
+the primary link. Under both: install, system DNS, mapped HTTP, a daemon that
+hangs and one that is killed (public names keep resolving and Remap returns by
+itself). Under systemd-networkd: update from 0.2.1, a broken update that rolls
+back by itself, recovery of an interrupted installer copy, uninstall, names
+for another Supgang computer over HTTP and on ports 80 and 222, MCP, and the
+terminal console. Under NetworkManager: a DNS change made through it. The
+workspace tests also pass on x86-64 Ubuntu 24.04; the installed lifecycle has
+not been run there.
 
 A primary-uplink Ubuntu Desktop image, Wi-Fi roaming, VPN and multi-link split
 DNS, IPv6 listeners, HTTPS/port 443, non-resolved hosts, browser/native-client

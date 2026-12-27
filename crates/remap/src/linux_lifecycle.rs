@@ -9,6 +9,7 @@ use crate::cli::SystemLifecycleCommand;
 use crate::diagnostic::Diagnostic;
 use crate::output::terminal_text;
 
+const STATUS_HEADING: &str = "Remap status";
 const SUDO: &str = "/usr/bin/sudo";
 const NATIVE_HELPER: &str = "/usr/libexec/remap/current/remap-linux-system";
 const MAXIMUM_RESPONSE_BYTES: usize = 64 * 1024;
@@ -25,11 +26,11 @@ pub(crate) fn run(command: SystemLifecycleCommand, json: bool) -> Result<u8, Dia
 
 fn status(json: bool) -> Result<u8, Diagnostic> {
     let response = invoke(&["status", "--json"])?;
-    let document = decode_envelope(&response.stdout, "status")?;
+    let document = response.document("status")?;
     if !response.success {
         return emit_failure(&document, json, response.code);
     }
-    emit_success(&document, "Remap status", json)?;
+    emit_success(&document, STATUS_HEADING, json)?;
     Ok(0)
 }
 
@@ -46,7 +47,7 @@ fn mutate(command: SystemLifecycleCommand, json: bool, recovery: bool) -> Result
         "preview"
     };
     let preview = invoke(preview_arguments)?;
-    let document = decode_envelope(&preview.stdout, expected_preview)?;
+    let document = preview.document(expected_preview)?;
     if !preview.success {
         return emit_failure(&document, json, preview.code);
     }
@@ -77,13 +78,13 @@ fn mutate(command: SystemLifecycleCommand, json: bool, recovery: bool) -> Result
         ]
     };
     let committed = invoke(&commit_arguments)?;
-    let committed_document = decode_envelope(&committed.stdout, operation)?;
+    let committed_document = committed.document(operation)?;
     if !committed.success {
         return emit_failure(&committed_document, json, committed.code);
     }
     emit_success(
         &committed_document,
-        &format!("Remap {operation} finished:"),
+        &format!("Remap {operation} finished."),
         json,
     )?;
     Ok(0)
@@ -92,7 +93,31 @@ fn mutate(command: SystemLifecycleCommand, json: bool, recovery: bool) -> Result
 struct HelperResponse {
     code: u8,
     stdout: Vec<u8>,
+    stderr: Vec<u8>,
     success: bool,
+}
+
+impl HelperResponse {
+    /// The helper answers on standard output and reports a failure on
+    /// standard error, where sudo reports its own.
+    fn document(&self, expected_command: &str) -> Result<Value, Diagnostic> {
+        if self.success {
+            return decode_envelope(&self.stdout, expected_command);
+        }
+        decode_envelope(&self.stderr, expected_command).map_err(|_not_the_helper| {
+            let said = String::from_utf8_lossy(&self.stderr);
+            let line = said.lines().rfind(|line| !line.trim().is_empty());
+            Diagnostic::native_lifecycle(line.map_or_else(
+                || "the installed Linux helper stopped without saying why".to_owned(),
+                |line| {
+                    format!(
+                        "the installed Linux helper did not run: {}",
+                        terminal_text(line)
+                    )
+                },
+            ))
+        })
+    }
 }
 
 fn invoke(arguments: &[&str]) -> Result<HelperResponse, Diagnostic> {
@@ -102,12 +127,21 @@ fn invoke(arguments: &[&str]) -> Result<HelperResponse, Diagnostic> {
         .args(arguments)
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| lifecycle_error("start the installed Linux helper", &error))?;
     let mut stdout = child.stdout.take().ok_or_else(|| {
         Diagnostic::native_lifecycle("the installed Linux helper has no response channel")
     })?;
+    let errors = child.stderr.take().map(|stream| {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _read = stream
+                .take(MAXIMUM_RESPONSE_BYTES as u64)
+                .read_to_end(&mut said);
+            said
+        })
+    });
     let mut response = Vec::new();
     stdout
         .by_ref()
@@ -128,9 +162,13 @@ fn invoke(arguments: &[&str]) -> Result<HelperResponse, Diagnostic> {
         .code()
         .and_then(|value| u8::try_from(value).ok())
         .unwrap_or(70);
+    let stderr = errors
+        .and_then(|reader| reader.join().ok())
+        .unwrap_or_default();
     Ok(HelperResponse {
         code,
         stdout: response,
+        stderr,
         success: status.success(),
     })
 }
@@ -218,8 +256,9 @@ fn confirm_approval(token: &str, operation: &str) -> Result<(), Diagnostic> {
     let prompt = if interactive {
         format!("Type '{expected}' to approve this {operation}: ")
     } else {
-        "Non-interactive approval requires the full 64-character token on standard input: "
-            .to_owned()
+        format!(
+            "Approval token: {token}\nNon-interactive approval requires the full 64-character token on standard input: "
+        )
     };
     let mut stderr = io::stderr().lock();
     stderr
@@ -257,9 +296,17 @@ fn emit_success(document: &Value, heading: &str, json: bool) -> Result<(), Diagn
 /// reads them. `--json` carries every field.
 fn render(heading: &str, data: &Value) -> Result<String, Diagnostic> {
     if let Some(state) = text(data, "installationState") {
-        return Ok(render_status(state, data));
+        let status = render_status(state, data);
+        return Ok(if heading == STATUS_HEADING {
+            status
+        } else {
+            format!("{heading}\n{status}")
+        });
     }
     let mut lines = vec![heading.to_owned()];
+    if let Some(generation) = text(data, "generationID") {
+        lines.push(format!("  Generation: {}", terminal_text(generation)));
+    }
     let effects = data
         .get("effects")
         .and_then(Value::as_array)
@@ -286,7 +333,13 @@ fn render(heading: &str, data: &Value) -> Result<String, Diagnostic> {
 
 fn render_status(state: &str, data: &Value) -> String {
     let installed = text(data, "activeGenerationID").map_or_else(
-        || "not installed".to_owned(),
+        || {
+            if state == "absent" {
+                "not installed".to_owned()
+            } else {
+                "partly changed: an install, update or removal did not finish".to_owned()
+            }
+        },
         |generation| format!("installed ({})", terminal_text(generation)),
     );
     let services = data.get("services").and_then(Value::as_array);
@@ -301,7 +354,8 @@ fn render_status(state: &str, data: &Value) -> String {
     let dns = match (state, hint) {
         ("active", None) => "active",
         ("active", Some(_)) => "on, but this computer is using ordinary DNS",
-        _ => "not active",
+        ("absent", _) => "not active",
+        _ => "not confirmed until recovery is done",
     };
     let mut lines = vec![
         format!("Remap is {installed}."),
@@ -391,7 +445,9 @@ fn lifecycle_error(operation: &str, error: &io::Error) -> Diagnostic {
 mod tests {
     use serde_json::json;
 
-    use super::{decode_envelope, render, valid_token, validated_preview};
+    use super::{
+        HelperResponse, STATUS_HEADING, decode_envelope, render, valid_token, validated_preview,
+    };
 
     #[test]
     fn a_status_reads_as_plain_lines() {
@@ -430,6 +486,43 @@ mod tests {
         let absent = render("Remap status", &absent).unwrap_or_default();
         assert!(absent.starts_with("Remap is not installed.\n"));
         assert!(absent.contains("DNS: not active\n"));
+    }
+
+    #[test]
+    fn an_unfinished_change_and_a_finished_one_say_so() {
+        let mut data = json!({
+            "activeGenerationID": null, "installationState": "recovery_required",
+            "recoveryRequired": true, "services": [], "hint": null,
+        });
+        let unfinished = render(STATUS_HEADING, &data).unwrap_or_default();
+        assert!(unfinished.starts_with("Remap is partly changed:"));
+        data["installationState"] = json!("absent");
+        let finished = render("Remap uninstall finished.", &data).unwrap_or_default();
+        assert!(finished.starts_with("Remap uninstall finished.\nRemap is not installed.\n"));
+    }
+
+    #[test]
+    fn a_failure_is_read_from_where_the_helper_reports_it() {
+        let failed = |stderr: &str| HelperResponse {
+            code: 1,
+            stdout: Vec::new(),
+            stderr: stderr.as_bytes().to_vec(),
+            success: false,
+        };
+        let envelope = r#"{"schemaVersion":1,"ok":false,"command":"status","error":{"code":"x","message":"m","hint":"h"}}"#;
+        let document = failed(envelope).document("status").unwrap_or_default();
+        assert_eq!(document["error"]["message"], "m");
+        let refused = failed("\nsudo: a password is required\u{1b}[2J\n").document("status");
+        let message = refused
+            .err()
+            .map(|error| format!("{error:?}"))
+            .unwrap_or_default();
+        assert!(
+            message.contains("sudo: a password is required"),
+            "{message}"
+        );
+        // The escape character is spelled out, never passed to the terminal.
+        assert!(message.contains(r"required\\u{001B}[2J"), "{message}");
     }
 
     #[test]

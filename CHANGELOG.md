@@ -27,8 +27,9 @@ platform claims separate.
   the helper cannot start (ADR-0008).
 - Names that lead to another computer through Supgang now work on an
   installed Linux Remap, for web services and for whole computers, including
-  ports below 1024 such as `web=80`. Supgang stays optional. After installing
-  Supgang for the first time, run `sudo systemctl restart remapd` (ADR-0045).
+  ports below 1024 such as `web=80`. Supgang stays optional. For this the
+  Remap service can read its own account's home directory, and no other
+  (ADR-0045).
 - On Linux, `remap system status` and the install, update and removal previews
   are readable text. `--json` still prints the full record.
 - `remap console` opens a full-screen terminal interface. `remap web` serves

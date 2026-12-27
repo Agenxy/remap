@@ -1,4 +1,4 @@
-# ADR-0045: Peer routes on Linux: a narrow view of Supgang, and ports below 1024
+# ADR-0045: Peer routes on Linux: the service sees its own home, and may use ports below 1024
 
 - Status: Accepted
 - Date: 2026-12-27
@@ -29,35 +29,42 @@ The state directory is `SUPGANG_STATE_DIR` if set. Otherwise it is
 `$XDG_STATE_HOME/supgang` or `~/.local/state/supgang` on Linux. The socket and
 the process behind it must belong to the account `remapd` runs as.
 
-### The service sees Supgang and nothing else in a home
+A variable set only in a login shell does not reach a system service. An owner
+who moves Supgang's state sets the same variable on the service with
+`systemctl edit remapd`.
 
-`remapd` still sees no home directory, with one exception. When the installing
-account's home is directly under `/home` and its path is safe to write in a
-unit file, the unit has:
+### The service sees its own home and no other
+
+`remapd` runs as the account that installed it. When that account's home is
+directly under `/home` and its path is safe to write in a unit file, the unit
+has:
 
 ```ini
 TemporaryFileSystem=/home:ro,mode=0755
 InaccessiblePaths=-/root -/run/user
-BindReadOnlyPaths=-/home/ada/.local/state/supgang
-BindReadOnlyPaths=-/home/ada/.local/bin
-BindReadOnlyPaths=-/home/ada/.cargo/bin
+BindReadOnlyPaths=-/home/ada
 ```
 
-Any other home keeps `ProtectHome=yes`, and Remap works without peer routes.
+Any other home keeps `ProtectHome=yes`, which hides `/home`, `/root` and
+`/run/user`. A home elsewhere, such as `/srv/ada`, is not hidden by it and
+stays readable as usual. A home deeper in `/home`, such as `/home/corp/ada`,
+is hidden, and peer routes do not work there.
 
-`ProtectHome=tmpfs` looks equivalent and is not. The `/home` it makes is
-writable by every account, and Supgang refuses state below such a directory.
+The home is shown whole on purpose. The first version of this change showed
+only Supgang's state and two program directories, and independent review found
+it unsafe. systemd mounts as root and follows links, so the account could
+replace such a directory with a link into another account's private home and
+then read files there through the service. This was reproduced on Ubuntu 24.04.
+`/home/ada` itself is safe because its parent belongs to root, and a link
+inside it leads nowhere in the service's view.
 
-What this gives `remapd`, in full: read access to the programs in those two
-directories and to Supgang's state, which includes this computer's Supgang
-keys. `remapd` already runs as the account that owns those files and already
-runs that account's `supgang` command. It could not read them before. This is
-the smallest view in which `supgang resolve` works, because that command reads
-its state directly. If Supgang later answers `resolve` over its socket alone,
-the state directory should be replaced by the socket.
+`ProtectHome=tmpfs` looks equivalent to the first line and is not. The `/home`
+it makes is writable by every account, and Supgang refuses state below such a
+directory.
 
-The paths are read when the service starts. After installing Supgang for the
-first time, restart Remap once: `sudo systemctl restart remapd`.
+So `remapd` can read, and cannot write, everything its own account can read in
+its home, as it always could on macOS. Before this it saw no home on Linux.
+The install and update previews say so.
 
 ### `remapd` may listen below 1024, and its children may not
 
@@ -85,7 +92,8 @@ holds 22 that way.
 - Every account on the computer can reach Remap's listeners, on Linux as on
   macOS. Remap does not tell accounts apart. Where some accounts run untrusted
   code, the host's firewall has to stop them.
-- Supgang stays optional. Without it the three paths are skipped and nothing
-  else changes.
+- Supgang stays optional. Without it nothing else changes.
 - Tests cover the state directory rules, the generated unit, the homes it
-  refuses, and the exact capability sets.
+  refuses, and the unit's capability sets. That the running service's ambient
+  set is empty was checked on an installed host, on every thread, and has no
+  automated test.

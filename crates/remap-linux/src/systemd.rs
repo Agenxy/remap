@@ -5,8 +5,6 @@ use std::path::{Path, PathBuf};
 use crate::{LinkIndex, LinuxError, LinuxErrorKind, LinuxResult};
 
 const FIRST_ACTIVATED_DESCRIPTOR: u32 = 3;
-/// Supgang's state directory, and where its command is installed.
-const SUPGANG_DIRECTORIES: [&str; 3] = [".local/state/supgang", ".local/bin", ".cargo/bin"];
 const MAX_ENVIRONMENT_BYTES: usize = 512;
 
 /// Transport type expected for one activated descriptor.
@@ -300,8 +298,8 @@ impl ServiceIdentity {
         })
     }
 
-    /// Lets the daemon reach the optional Supgang provider in `home`
-    /// (ADR-0045). A home outside `/home`, or whose path a unit file cannot
+    /// Lets the daemon read its own account's `home`, where the optional
+    /// Supgang provider lives (ADR-0045). A home outside `/home`, or whose path a unit file cannot
     /// carry unambiguously, changes nothing.
     #[must_use]
     pub fn with_home(mut self, home: &Path) -> Self {
@@ -442,23 +440,23 @@ fn render_service(
     )
 }
 
-/// What the daemon sees of home directories: nothing, or an empty tree with
-/// only the optional Supgang provider's own directories, read-only. A leading
-/// `-` skips a directory that does not exist when the service starts.
+/// What the daemon sees of home directories: nothing, or only its own
+/// account's, read-only.
+///
+/// The home is shown whole on purpose. Its parent belongs to root, so the
+/// account cannot swap it. systemd mounts as root and follows links, so
+/// mounting a directory *inside* the home would let the account link it to
+/// another account's private files and read them.
 fn render_home(home: Option<&Path>) -> String {
     let Some(home) = home else {
         return "ProtectHome=yes\n".to_owned();
     };
     // Not ProtectHome=tmpfs: that /home is writable by every account, and
     // Supgang refuses state below a directory another account can write.
-    let mut lines =
-        "TemporaryFileSystem=/home:ro,mode=0755\nInaccessiblePaths=-/root -/run/user\n".to_owned();
-    for directory in SUPGANG_DIRECTORIES {
-        lines.push_str("BindReadOnlyPaths=-");
-        lines.push_str(&home.join(directory).to_string_lossy());
-        lines.push('\n');
-    }
-    lines
+    format!(
+        "TemporaryFileSystem=/home:ro,mode=0755\nInaccessiblePaths=-/root -/run/user\nBindReadOnlyPaths=-{}\n",
+        home.display()
+    )
 }
 
 fn render_socket(descriptor: DescriptorSpec, authorizer: Option<&Path>) -> String {

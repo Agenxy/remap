@@ -29,7 +29,7 @@ GENERATION_PATTERN = re.compile(
 )
 INTERFACE_PATTERN = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 IDENTIFIER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
-BOOTSTRAP_DIRECTORY_PATTERN = re.compile(r"/run/remap-bootstrap-[0-9a-f]{32}\Z")
+BOOTSTRAP_DIRECTORY_PATTERN = re.compile(r"/usr/lib/remap-bootstrap-[0-9a-f]{32}\Z")
 BOOTSTRAP_HELPER_NAME = "remap-linux-system"
 MAX_BOOTSTRAP_RESIDUES = 32
 MAX_BOOTSTRAP_HELPER_BYTES = 128 * 1024 * 1024
@@ -603,7 +603,7 @@ def _bootstrap_helper(
     byte_length = _bounded_integer(
         helper.get("byteLength"),
         "helper byte length",
-        1,
+        0,
         MAX_BOOTSTRAP_HELPER_BYTES,
     )
     sha256 = helper.get("sha256")
@@ -612,7 +612,7 @@ def _bootstrap_helper(
     if (
         path != expected_path
         or device != directory_device
-        or mode != 0o555
+        or mode & 0o7022
         or owner_uid != 0
         or owner_gid != 0
         or links != 1

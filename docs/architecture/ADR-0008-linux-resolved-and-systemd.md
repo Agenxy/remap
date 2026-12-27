@@ -303,7 +303,7 @@ mount `noexec`, so a source install could not start its own helper on a stock
 host. `/usr/lib` is root-owned on every supported distribution and holds
 programs. `make setup-install` refuses a `noexec` staging filesystem before any
 build. Unlike `/run`, it survives a restart, so `make recover` also covers a
-helper left behind by a power loss.
+helper left behind by a power loss, including one whose copy did not finish.
 
 The reviewed helper is copied into an anonymous sealable Linux file, sealed
 against write, growth, shrink, and further seal changes, and revalidated by

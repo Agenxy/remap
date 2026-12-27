@@ -40,7 +40,7 @@ fn each_service_logs_under_its_own_unit_name() -> LinuxResult<()> {
 }
 
 #[test]
-fn the_daemon_sees_only_supgang_in_its_users_home() -> LinuxResult<()> {
+fn the_daemon_sees_no_home_but_its_own_accounts() -> LinuxResult<()> {
     let identity = ServiceIdentity::new("ada", "ada", "/usr/libexec/remap/remapd")?;
     let service = |identity: &ServiceIdentity| {
         SystemdUnitSet::generate(identity, &SocketContract::remap())
@@ -52,11 +52,13 @@ fn the_daemon_sees_only_supgang_in_its_users_home() -> LinuxResult<()> {
     assert!(open.contains(concat!(
         "\nTemporaryFileSystem=/home:ro,mode=0755\n",
         "InaccessiblePaths=-/root -/run/user\n",
-        "BindReadOnlyPaths=-/home/ada/.local/state/supgang\n",
-        "BindReadOnlyPaths=-/home/ada/.local/bin\n",
-        "BindReadOnlyPaths=-/home/ada/.cargo/bin\n",
+        "BindReadOnlyPaths=-/home/ada\n",
         "ProtectHostname=yes\n",
     )));
+
+    // systemd follows links as root, so a source the account could swap for a
+    // link would show it another account's files.
+    assert_eq!(open.matches("BindReadOnlyPaths").count(), 1);
 
     // Nothing that a unit file could read as something else opens a home.
     for unsafe_home in [

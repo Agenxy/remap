@@ -106,6 +106,33 @@ family on those hosts, and `remap manpage` can emit the current top-level source
 without changing the operating-system image. Run Ubuntu's `unminimize` command
 if you want its normal system manual viewer and database restored.
 
+## Keep other accounts out
+
+Every account on the computer can use Remap's listeners. They are
+`127.0.0.1:53`, `127.0.0.1:80`, and an address in `127.77.0.0/16` for each
+other computer you map. Remap opens nothing on IPv6 or on the network, and its
+control socket belongs to your account alone.
+
+If another account runs code you do not trust, such as a build runner, block
+it with the host's firewall. For an account named `runner`:
+
+```nft
+table inet remap_accounts {
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid != "runner" accept
+    ip daddr 127.0.0.1 meta l4proto { tcp, udp } th dport { 53, 80 } reject
+    ip daddr 127.77.0.0/16 reject
+  }
+}
+```
+
+Load it with `sudo nft -f FILE`, and add it to `/etc/nftables.conf` to keep it
+after a restart. The account can still look up a mapped name through the system
+resolver and learn its address. What it can then reach is decided by your other
+rules. The match is on the account that opens the connection, so a container
+running as another account needs its own rule.
+
 ## Map a DNS name and a routed service
 
 Choose a synthetic suffix that a browser will send through normal system name

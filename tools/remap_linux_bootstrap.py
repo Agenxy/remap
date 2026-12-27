@@ -484,16 +484,40 @@ def inspect_bootstrap_residue() -> None:
             )
         verify_trusted_directory(directory, expected_mode=0o711)
         path = directory / BOOTSTRAP_HELPER_NAME
-        if not path.exists() and not path.is_symlink():
+        try:
+            information = path.lstat()
+        except FileNotFoundError:
             print(
                 "Bootstrap directory retained for native content inspection: "
                 + f"{terminal_text(str(directory))}."
+            )
+            continue
+        if stat.S_IMODE(information.st_mode) != 0o555:
+            _require_interrupted_helper(path, information)
+            print(
+                "An interrupted copy of the installer helper is still at "
+                + f"{terminal_text(str(path))}. Run 'make recover' to remove it."
             )
             continue
         helper = capture_trusted_helper(path, expected_digest=None, expected_mode=0o555)
         print(
             "Bootstrap residue retained for explicit inspection: "
             + f"{terminal_text(str(path))} (SHA-256 {helper.identity.digest})."
+        )
+
+
+def _require_interrupted_helper(path: Path, information: os.stat_result) -> None:
+    """Accept only root's own unfinished copy, which is never executed."""
+    if (
+        not stat.S_ISREG(information.st_mode)
+        or information.st_uid != 0
+        or information.st_gid != 0
+        or information.st_nlink != 1
+        or stat.S_IMODE(information.st_mode) & 0o7022
+    ):
+        raise RuntimeError(
+            "an unexpected file in the Linux bootstrap namespace requires "
+            + f"administrator inspection: {terminal_text(str(path))}"
         )
 
 
