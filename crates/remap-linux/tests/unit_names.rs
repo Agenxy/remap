@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Every unit Remap installs names itself in `systemctl status` and the journal.
 
+use std::path::Path;
+
 use remap_linux::{
     LinkIndex, LinuxError, LinuxErrorKind, LinuxResult, ResolverLinkManager,
     ResolverSupervisorIdentity, ResolverSupervisorLink, ServiceIdentity, SocketContract,
@@ -34,6 +36,40 @@ fn each_service_logs_under_its_own_unit_name() -> LinuxResult<()> {
     assert!(resolver.contains("\nDescription=Remap DNS resolver supervisor\n"));
     // The supervisor's executable is remap-linux-system; the journal names the unit.
     assert!(resolver.contains("\nSyslogIdentifier=remap-resolver\n"));
+    Ok(())
+}
+
+#[test]
+fn the_daemon_sees_only_supgang_in_its_users_home() -> LinuxResult<()> {
+    let identity = ServiceIdentity::new("ada", "ada", "/usr/libexec/remap/remapd")?;
+    let service = |identity: &ServiceIdentity| {
+        SystemdUnitSet::generate(identity, &SocketContract::remap())
+            .map(|units| units.service().to_owned())
+    };
+    assert!(service(&identity)?.contains("\nProtectHome=yes\n"));
+
+    let open = service(&identity.clone().with_home(Path::new("/home/ada")))?;
+    assert!(open.contains(concat!(
+        "\nProtectHome=tmpfs\n",
+        "BindReadOnlyPaths=-/home/ada/.local/state/supgang\n",
+        "BindReadOnlyPaths=-/home/ada/.local/bin\n",
+        "BindReadOnlyPaths=-/home/ada/.cargo/bin\n",
+        "ProtectHostname=yes\n",
+    )));
+
+    // Nothing that a unit file could read as something else opens a home.
+    for unsafe_home in [
+        "/",
+        "/home",
+        "home/ada",
+        "/home/ada b",
+        "/home/%u",
+        "/home/a:/etc",
+    ] {
+        let closed = service(&identity.clone().with_home(Path::new(unsafe_home)))?;
+        assert!(closed.contains("\nProtectHome=yes\n"), "{unsafe_home}");
+        assert!(!closed.contains("BindReadOnlyPaths"), "{unsafe_home}");
+    }
     Ok(())
 }
 

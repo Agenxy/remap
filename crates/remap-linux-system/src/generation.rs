@@ -126,7 +126,8 @@ pub(crate) fn prepare(
         request.group.clone(),
         "/usr/libexec/remap/current/remapd",
     )
-    .map_err(platform_error)?;
+    .map_err(platform_error)?
+    .with_home(&user.dir);
     let supervisor = ResolverSupervisorIdentity::new(
         "/usr/libexec/remap/current/remap-linux-system",
         ResolverSupervisorLink::new(request.link, interface_name, resolver_manager)

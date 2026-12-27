@@ -241,21 +241,40 @@ class LinuxBootstrapSecurityTests(unittest.TestCase):
         with (
             mock.patch(
                 "tools.remap_linux_bootstrap.verify_trusted_directory",
-                side_effect=RuntimeError("unsafe /run"),
+                side_effect=RuntimeError("unsafe /usr/lib"),
             ),
             mock.patch("tools.remap_linux_bootstrap._run") as run,
-            self.assertRaisesRegex(RuntimeError, "unsafe /run"),
+            self.assertRaisesRegex(RuntimeError, "unsafe /usr/lib"),
             bootstrap.bootstrap_helper(Path("."), Path("/tmp/source"), os.getuid()),
         ):
             self.fail("unsafe runtime ancestry must block bootstrap")
         run.assert_not_called()
+
+    def test_a_noexec_staging_filesystem_is_refused_before_a_build(self) -> None:
+        for flags, refused in ((0, False), (bootstrap.ST_NOEXEC | 0x0002, True)):
+            with (
+                self.subTest(flags=flags),
+                mock.patch(
+                    "tools.remap_linux_bootstrap.os.statvfs",
+                    return_value=SimpleNamespace(f_flag=flags),
+                ),
+            ):
+                if refused:
+                    with self.assertRaisesRegex(RuntimeError, "mounted noexec"):
+                        bootstrap.verify_programs_can_run(bootstrap.STAGING_ROOT)
+                else:
+                    bootstrap.verify_programs_can_run(bootstrap.STAGING_ROOT)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux mounts")
+    def test_the_staging_root_can_run_programs_on_this_host(self) -> None:
+        bootstrap.verify_programs_can_run(bootstrap.STAGING_ROOT)
 
     def test_malformed_bootstrap_namespace_blocks_normal_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory(prefix="remap-bootstrap-namespace-") as root:
             runtime = Path(root)
             (runtime / "remap-bootstrap-not-a-canonical-id").mkdir()
             with (
-                mock.patch.object(bootstrap, "RUNTIME_ROOT", runtime),
+                mock.patch.object(bootstrap, "STAGING_ROOT", runtime),
                 self.assertRaisesRegex(RuntimeError, "administrator inspection"),
             ):
                 bootstrap.inspect_bootstrap_residue()
@@ -295,7 +314,7 @@ class LinuxBootstrapSecurityTests(unittest.TestCase):
             )
             with (
                 _without_xattrs(),
-                mock.patch.object(bootstrap, "RUNTIME_ROOT", runtime),
+                mock.patch.object(bootstrap, "STAGING_ROOT", runtime),
                 mock.patch(
                     "tools.remap_linux_bootstrap.secrets.token_hex",
                     return_value="a" * 32,
@@ -352,7 +371,7 @@ class LinuxBootstrapSecurityTests(unittest.TestCase):
                     Path(arguments[-1]).chmod(0o555)
 
             with (
-                mock.patch.object(bootstrap, "RUNTIME_ROOT", runtime),
+                mock.patch.object(bootstrap, "STAGING_ROOT", runtime),
                 mock.patch(
                     "tools.remap_linux_bootstrap.secrets.token_hex",
                     return_value="b" * 32,
@@ -413,7 +432,7 @@ class LinuxBootstrapSecurityTests(unittest.TestCase):
 
             with (
                 _without_xattrs(),
-                mock.patch.object(bootstrap, "RUNTIME_ROOT", runtime),
+                mock.patch.object(bootstrap, "STAGING_ROOT", runtime),
                 mock.patch(
                     "tools.remap_linux_bootstrap.secrets.token_hex",
                     return_value="c" * 32,
@@ -506,7 +525,7 @@ class LinuxBootstrapSecurityTests(unittest.TestCase):
                     Path(arguments[-1]).rmdir()
 
             with (
-                mock.patch.object(bootstrap, "RUNTIME_ROOT", runtime),
+                mock.patch.object(bootstrap, "STAGING_ROOT", runtime),
                 mock.patch(
                     "tools.remap_linux_bootstrap.secrets.token_hex",
                     return_value="d" * 32,

@@ -283,7 +283,7 @@ ephemeral authority disappears only with the operating system's `/run` lifecycle
 The public source workflow never executes a user-writable helper as root. It
 opens and reviews the built helper, stages the exact SHA-256-matched bytes with
 absolute operating-system tools into an unpredictable, exclusive root-owned
-directory under `/run`, pins the destination inode and metadata, and rechecks
+directory under `/usr/lib`, pins the destination inode and metadata, and rechecks
 that identity before and after every invocation. The bootstrap directory and
 helper are removed only after their exact identities are revalidated. Any
 unknown helper outcome is reported as requiring explicit recovery.
@@ -296,7 +296,14 @@ The bootstrap holds advisory leases across staging, execution, and cleanup;
 native inspection excludes a live helper. `make recover` separately previews
 and token-binds each exact inactive path, revalidates it while holding the
 native lifecycle and runtime locks, removes only that helper and directory,
-and durably synchronizes `/run`.
+and durably synchronizes `/usr/lib`.
+
+Amended 2026-12-27: the helper was staged under `/run`, which Ubuntu and Debian
+mount `noexec`, so a source install could not start its own helper on a stock
+host. `/usr/lib` is root-owned on every supported distribution and holds
+programs. `make setup-install` refuses a `noexec` staging filesystem before any
+build. Unlike `/run`, it survives a restart, so `make recover` also covers a
+helper left behind by a power loss.
 
 The reviewed helper is copied into an anonymous sealable Linux file, sealed
 against write, growth, shrink, and further seal changes, and revalidated by

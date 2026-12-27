@@ -86,6 +86,18 @@ class LinuxLifecycleProtocolTests(unittest.TestCase):
             "no valid diagnostic", helper_error(json.dumps(document).encode(), 1)
         )
 
+    def test_helper_error_quotes_sudo_when_the_helper_never_started(self) -> None:
+        denied = b"sudo: unable to execute /usr/lib/x: Permission denied\n"
+        self.assertTrue(
+            helper_error(denied, 1).endswith(
+                "no valid diagnostic: sudo: unable to execute /usr/lib/x: "
+                + "Permission denied"
+            )
+        )
+        for untrusted in (b"other: text", b"sudo: a\nsudo: b", b"sudo: " + b"x" * 600):
+            self.assertTrue(helper_error(untrusted, 1).endswith("no valid diagnostic"))
+        self.assertNotIn("\x1b", helper_error(b"sudo: \x1b[2J", 1))
+
     def test_inspect_renders_required_typed_state_residue(self) -> None:
         document = status_document(active=False)
         document["command"] = "inspect"

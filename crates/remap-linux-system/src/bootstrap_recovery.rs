@@ -11,7 +11,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use xattr::FileExt;
 
-const RUNTIME_ROOT: &str = "/run";
+/// Where `tools/remap_linux_bootstrap.py` stages the installer helper.
+const STAGING_ROOT: &str = "/usr/lib";
 const DIRECTORY_PREFIX: &str = "remap-bootstrap-";
 const HELPER_NAME: &str = "remap-linux-system";
 const MAX_RESIDUES: usize = 32;
@@ -100,12 +101,12 @@ pub(crate) fn cleanup(expected: &[BootstrapResidue]) -> io::Result<()> {
 }
 
 fn scan_locked() -> io::Result<LockedScan> {
-    let runtime = open_directory(Path::new(RUNTIME_ROOT))?;
+    let runtime = open_directory(Path::new(STAGING_ROOT))?;
     validate_runtime(&runtime)?;
     let runtime = Flock::lock(runtime, FlockArg::LockExclusiveNonblock)
         .map_err(|(_file, _error)| conflict("another Linux bootstrap transaction is active"))?;
     let mut paths = Vec::new();
-    for entry in std::fs::read_dir(RUNTIME_ROOT)? {
+    for entry in std::fs::read_dir(STAGING_ROOT)? {
         let path = entry?.path();
         let Some(name) = path.file_name().and_then(OsStr::to_str) else {
             continue;
@@ -294,7 +295,7 @@ fn validate_runtime(runtime: &File) -> io::Result<()> {
         || metadata.gid() != 0
         || metadata.mode() & 0o022 != 0
     {
-        return Err(conflict("the Linux runtime directory has unsafe metadata"));
+        return Err(conflict("the Linux helper staging directory has unsafe metadata"));
     }
     let _attributes = xattr_identity(runtime)?;
     Ok(())

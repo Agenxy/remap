@@ -412,7 +412,16 @@ def helper_error(data: bytes, status: int) -> str:
     except (TypeError, UnicodeDecodeError, ValueError, RuntimeError):
         return (
             f"native Linux helper exited with status {status} and no valid diagnostic"
+            + _launcher_message(data)
         )
+
+
+def _launcher_message(data: bytes) -> str:
+    """Quote sudo's own bounded line when it could not start the helper."""
+    lines = data.decode("utf-8", errors="replace").strip().splitlines()
+    if len(lines) != 1 or not lines[0].startswith("sudo: ") or len(lines[0]) > 512:
+        return ""
+    return ": " + terminal_text(lines[0])
 
 
 def decode_document(data: bytes, label: str) -> dict[str, object]:

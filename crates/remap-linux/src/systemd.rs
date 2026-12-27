@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use crate::{LinkIndex, LinuxError, LinuxErrorKind, LinuxResult};
 
 const FIRST_ACTIVATED_DESCRIPTOR: u32 = 3;
+/// Supgang's state directory, and where its command is installed.
+const SUPGANG_DIRECTORIES: [&str; 3] = [".local/state/supgang", ".local/bin", ".cargo/bin"];
 const MAX_ENVIRONMENT_BYTES: usize = 512;
 
 /// Transport type expected for one activated descriptor.
@@ -177,6 +179,7 @@ pub struct ServiceIdentity {
     account: String,
     group: String,
     executable: PathBuf,
+    home: Option<PathBuf>,
 }
 
 /// Root supervisor identity embedded in installable systemd units.
@@ -293,7 +296,20 @@ impl ServiceIdentity {
             account,
             group,
             executable,
+            home: None,
         })
+    }
+
+    /// Lets the daemon reach the optional Supgang provider in `home`
+    /// (ADR-0045). A home whose path a unit file cannot carry unambiguously
+    /// is left closed: Remap then works without peer routes.
+    #[must_use]
+    pub fn with_home(mut self, home: &Path) -> Self {
+        let is_account_home = home
+            .parent()
+            .is_some_and(|parent| parent.parent().is_some());
+        self.home = (is_account_home && valid_executable(home)).then(|| home.to_owned());
+        self
     }
 }
 
@@ -418,12 +434,29 @@ fn render_service(
             executable.display()
         )
     });
+    let home = render_home(identity.home.as_deref());
     format!(
-        "[Unit]\nDescription=Remap local name and service router\nDocumentation=https://github.com/agenxy/remap\nRequires={sockets}\nAfter=network.target {sockets}\n\n[Service]\nType=simple\nUser={}\nGroup={}\n{authorization}ExecStart={} --systemd-sockets --data-dir /var/lib/remap --dns-listen 127.0.0.1:53 --http-listen 127.0.0.1:80\nSockets={sockets}\nSyslogIdentifier=remapd\nRuntimeDirectory=remap\nRuntimeDirectoryMode=0700\nStateDirectory=remap\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nCapabilityBoundingSet=\nAmbientCapabilities=\nPrivateDevices=yes\nPrivateTmp=yes\nProtectClock=yes\nProtectControlGroups=yes\nProtectHome=yes\nProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectSystem=strict\nLockPersonality=yes\nMemoryDenyWriteExecute=yes\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nRestrictNamespaces=yes\nRestrictRealtime=yes\nSystemCallArchitectures=native\n\n[Install]\nWantedBy=multi-user.target\n",
+        "[Unit]\nDescription=Remap local name and service router\nDocumentation=https://github.com/agenxy/remap\nRequires={sockets}\nAfter=network.target {sockets}\n\n[Service]\nType=simple\nUser={}\nGroup={}\n{authorization}ExecStart={} --systemd-sockets --data-dir /var/lib/remap --dns-listen 127.0.0.1:53 --http-listen 127.0.0.1:80\nSockets={sockets}\nSyslogIdentifier=remapd\nRuntimeDirectory=remap\nRuntimeDirectoryMode=0700\nStateDirectory=remap\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nCapabilityBoundingSet=\nAmbientCapabilities=\nPrivateDevices=yes\nPrivateTmp=yes\nProtectClock=yes\nProtectControlGroups=yes\n{home}ProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectSystem=strict\nLockPersonality=yes\nMemoryDenyWriteExecute=yes\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\nRestrictNamespaces=yes\nRestrictRealtime=yes\nSystemCallArchitectures=native\n\n[Install]\nWantedBy=multi-user.target\n",
         identity.account,
         identity.group,
         identity.executable.display()
     )
+}
+
+/// What the daemon sees of home directories: nothing, or an empty tree with
+/// only the optional Supgang provider's own directories, read-only. A leading
+/// `-` skips a directory that does not exist when the service starts.
+fn render_home(home: Option<&Path>) -> String {
+    let Some(home) = home else {
+        return "ProtectHome=yes\n".to_owned();
+    };
+    let mut lines = "ProtectHome=tmpfs\n".to_owned();
+    for directory in SUPGANG_DIRECTORIES {
+        lines.push_str("BindReadOnlyPaths=-");
+        lines.push_str(&home.join(directory).to_string_lossy());
+        lines.push('\n');
+    }
+    lines
 }
 
 fn render_socket(descriptor: DescriptorSpec, authorizer: Option<&Path>) -> String {

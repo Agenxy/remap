@@ -73,7 +73,7 @@ operating-system installer only that immutable descriptor path. The mutable
 build pathname never crosses the administrator boundary. Remap then verifies
 the root-owned staged helper's exact digest and non-writable metadata around
 every privileged call and removes only that copy and directory on normal exit.
-The active helper remains leased, and `/run` is leased across staging and exact
+The active helper remains leased, and `/usr/lib` is leased across staging and exact
 cleanup, so recovery cannot mistake current work for crash residue.
 
 The install preview prints the complete canonical SHA-256 manifest for all 26
@@ -148,7 +148,7 @@ make recover
 Recovery identifies the interrupted installation phase and generation, then
 enumerates the exact resolver, publication, and service effects required to
 converge it. For verified bootstrap crash residue, the same preview lists every
-canonical `/run/remap-bootstrap-<32 hex>` directory, device and inode, exact
+canonical `/usr/lib/remap-bootstrap-<32 hex>` directory, device and inode, exact
 mode and owner, bounded extended-attribute identities, and the optional
 helper's size, link count, and full SHA-256. Its separate token binds that typed
 snapshot and the exact helper-then-directory removals. Commit rescans under the
