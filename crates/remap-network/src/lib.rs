@@ -12,6 +12,7 @@ mod machine;
 mod machine_carry;
 mod machine_idle;
 mod machine_listen;
+mod negative;
 mod peer;
 mod peer_cache;
 mod proxy;

@@ -12,6 +12,7 @@ use tokio::time::timeout;
 
 use crate::NetworkError;
 use crate::liveness::{ExchangeOutcome, UpstreamFailureCause};
+use crate::negative::shorten_negative_answer;
 use crate::resolver::{ResolverPlan, ResolverPlanStore};
 
 const MAX_DNS_MESSAGE_BYTES: usize = 65_535;
@@ -51,7 +52,7 @@ impl Forwarder {
             {
                 Attempt::Answered(response) => {
                     self.plans.record_exchange(plan, ExchangeOutcome::Answered);
-                    return refuse_rebinding(response);
+                    return refuse_rebinding(response).map(shorten_negative_answer);
                 }
                 Attempt::AnsweredIncompletely => failures.answered = true,
                 Attempt::Refused(response) => {
