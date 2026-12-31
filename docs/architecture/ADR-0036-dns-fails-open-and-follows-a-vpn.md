@@ -260,7 +260,9 @@ back, then drops the field from the active record without touching the link;
 the store admits that one rewrite, from `active` to `active`.
 
 The field also tells an interrupted re-arm from a first activation. A
-supervisor that cannot recover a record in `applying` aborts it. For a first
+supervisor that cannot recover a record in `applying` aborts it, unless an
+installed activation has never bypassed: it keeps that record and tries again
+(ADR-0048). For a first
 activation the abort restores the capture and removes the record, as
 before. For an activation that has bypassed, it is a re-arm, and removing the
 record would leave the runtime gate refusing to start the units until a

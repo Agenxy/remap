@@ -557,7 +557,17 @@ async fn activate_or_recover(
                 "the durable lifecycle phase does not authorize new resolver ownership",
             ));
         }
-        Err(error) => return abort_failed_activation(transaction, error),
+        Err(error)
+            if abort_keeps_authority(
+                activation_creation_allowed,
+                loaded
+                    .as_ref()
+                    .and_then(ActivationRecord::rearm_after_healthy),
+            ) =>
+        {
+            return abort_failed_activation(transaction, error);
+        }
+        Err(error) => return Err(platform_error(error)),
     };
     if !record.phase().is_settled() || record.owned().link() != config.link {
         return Err(conflict(
@@ -629,6 +639,13 @@ struct InitializedSupervisor {
 enum SupervisorStartup {
     Running(InitializedSupervisor),
     Stopped(Option<InitializedSupervisor>),
+}
+
+/// Whether undoing an interrupted change leaves an activation that can start
+/// again. Undoing one that never bypassed forgets it, which only the installer
+/// creating it may do; an installed Remap keeps the record and tries again.
+const fn abort_keeps_authority(creating: bool, rearm_after: Option<Duration>) -> bool {
+    creating || rearm_after.is_some()
 }
 
 fn abort_failed_activation(
@@ -769,7 +786,7 @@ fn metadata(owner_uid: u32) -> io::Result<RecordMetadata> {
     RecordMetadata::new(Uuid::new_v4(), generation, owner_uid, created).map_err(platform_error)
 }
 
-pub(crate) fn rebase_after_observation(
+fn rebase_after_observation(
     transaction: &mut NativeResolverTransaction,
     observed: &NativeStartupObservation,
 ) -> io::Result<ActivationRecord> {

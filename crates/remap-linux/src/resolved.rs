@@ -202,6 +202,18 @@ impl SystemdResolved {
         inspect_with_connection(&connection, link)
     }
 
+    /// Whether systemd-resolved runs and the link exists. Without either, the
+    /// link has no DNS settings, so there are none to restore.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the system bus cannot be asked.
+    #[cfg(target_os = "linux")]
+    pub fn holds_link(link: LinkIndex) -> LinuxResult<bool> {
+        Ok(present_interface_name(link)?.is_some()
+            && name_has_owner(&system_connection()?, "org.freedesktop.resolve1")?)
+    }
+
     /// Reports whether the integrity-bound native manager is presently
     /// available for the exact selected interface.
     ///

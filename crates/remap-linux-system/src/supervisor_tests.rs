@@ -13,7 +13,7 @@ use crate::resolver_stability::seeded as seeded_steady_stability;
 
 use super::{
     ObservationStability, PlanState, RECONCILE_INTERVAL, STABILITY_INTERVAL,
-    STEADY_STABILITY_TIMEOUT, plan_state,
+    STEADY_STABILITY_TIMEOUT, abort_keeps_authority, plan_state,
 };
 
 #[test]
@@ -101,4 +101,11 @@ fn staggered_manager_fields_never_become_a_stable_rebase_input() -> std::io::Res
     assert!(!stability.observe(configured.clone()));
     assert!(stability.observe(configured));
     Ok(())
+}
+
+#[test]
+fn an_installed_activation_is_never_forgotten_by_undoing_a_change() {
+    assert!(abort_keeps_authority(true, None));
+    assert!(abort_keeps_authority(false, Some(Duration::from_secs(5))));
+    assert!(!abort_keeps_authority(false, None));
 }

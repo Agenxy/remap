@@ -140,6 +140,18 @@ impl NativeResolverTransaction {
         }
     }
 
+    /// The link's DNS settings as they are now, whether or not its manager is
+    /// ready to change them.
+    pub(crate) fn link_state(
+        &mut self,
+        link: LinkIndex,
+    ) -> remap_linux::LinuxResult<remap_linux::LinkState> {
+        match self {
+            Self::Systemd { transaction, .. } => transaction.snapshot(link),
+            Self::NetworkManager(transaction) => transaction.snapshot(),
+        }
+    }
+
     pub(crate) fn recover(&mut self) -> remap_linux::LinuxResult<Option<ActivationRecord>> {
         match self {
             Self::Systemd { transaction, .. } => transaction.recover(),

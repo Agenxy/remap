@@ -38,10 +38,15 @@ systemd restarts the supervisor after a bypass.
 **Ordinary DNS returns whenever the supervisor ends.** systemd runs
 `remap-linux-system stand-down` as the unit's `ExecStopPost=`: after a stop at
 any point of the supervisor's work, including its startup, after a failure, and
-after a crash or a kill. It finishes or undoes a journaled step that was cut
-off, adopts a change the network just made, and then performs the bypass of
-ADR-0036 through the same journaled, compare-first restoration. It keeps trying
-for up to 10 seconds while the link is changing.
+after a crash or a kill. While the link still uses Remap's DNS, it finishes a
+journaled step that was cut off, adopts other settings the network changed, and
+then performs the bypass of ADR-0036 through the same journaled, compare-first
+restoration. It keeps trying for up to 10 seconds while the link is settling.
+
+A cut-off return to Remap DNS is undone instead, which ends bypassed. No other
+step is undone, because that would forget the activation, and an installation
+without one cannot start or be repaired. The supervisor's own startup had that
+fault and now keeps the record too, except while an installer creates it.
 
 The supervisor does not do this itself. A process that is starting, failing or
 killed cannot be relied on to clean up, and a stop that arrives between two
@@ -61,8 +66,10 @@ It writes nothing when:
 - the installation is not complete, as after an interrupted update. `make
   recover` accounts for the link then;
 - the computer is shutting down or restarting. Its link settings end with it;
-- the record is not in effect, or the link no longer holds exactly Remap's
-  state.
+- the link no longer uses Remap's DNS, since names already resolve there, or
+  systemd-resolved is not running or the adapter is gone, since there are no
+  settings to restore. Waiting for systemd-resolved here would delay its own
+  restart, which waits for this step.
 
 **A lifecycle operation stops a supervisor that is about to restart.** It used
 to stop only an active one, and relied on stopping the daemon for the rest.
@@ -90,7 +97,8 @@ different interface at the same index is still a conflict.
 
 ## Verification
 
-Unit tests cover which refusals are tried again, the lock test, the missing
+Unit tests cover what is left to do after each journal phase, which refusals
+are tried again, the lock test, the missing
 adapter, which states count as running, and the unit text. The rest was measured on Ubuntu 24.04 (ARM, `NetworkManager`)
 in a virtual machine with simulated cables, asking for one ordinary and one
 mapped name ten times a second:
@@ -115,3 +123,9 @@ failed.
 A repair while systemd waited to restart the supervisor completed. After a
 restart of the computer, and after an adapter that appeared 50 seconds
 late, Remap DNS returned without help.
+
+The supervisor was also ended at 30 random moments, 22 of them by a kill, while
+the network's DNS servers were being changed. Each time the adapter was back on
+ordinary DNS within 2 seconds, the installation stayed whole and Remap DNS
+returned. After a crash of systemd-resolved, ordinary names returned within 0.2
+seconds.
