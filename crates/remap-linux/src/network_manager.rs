@@ -541,10 +541,8 @@ where
 impl NetworkManagerBackend {
     fn connect(link: LinkIndex) -> LinuxResult<Self> {
         let connection = system_connection()?;
-        let interface_name = nix::net::if_::if_indextoname(link.get())
-            .map_err(|_error| invalid_scope())?
-            .into_string()
-            .map_err(|_error| invalid_scope())?;
+        let interface_name =
+            crate::resolved::present_interface_name(link)?.ok_or_else(invalid_scope)?;
         let device_path = zbus::block_on(async {
             NetworkManagerProxy::new(&connection)
                 .await

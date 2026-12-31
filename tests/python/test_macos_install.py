@@ -356,7 +356,7 @@ class MacOSInstallOrchestratorTests(unittest.TestCase):
             _ = helper_json(Path("."), Path("/owned/remap-install"), ("status",))
 
     def test_administrator_timeout_is_bounded_and_reports_no_effect(self) -> None:
-        timeout = subprocess.TimeoutExpired(("/usr/bin/sudo", "-v"), 120)
+        timeout = subprocess.TimeoutExpired(("/usr/bin/sudo", "/usr/bin/true"), 120)
         with (
             mock.patch("tools.remap_macos_install._run", side_effect=timeout),
             self.assertRaisesRegex(
@@ -372,7 +372,7 @@ class MacOSInstallOrchestratorTests(unittest.TestCase):
 
         self.assertEqual(
             [call.args[0] for call in run.call_args_list],
-            [("/usr/bin/sudo", "-p", mock.ANY, "-v")],
+            [("/usr/bin/sudo", "-p", mock.ANY, "/usr/bin/true")],
         )
 
     def test_exact_update_is_a_verified_no_op(self) -> None:

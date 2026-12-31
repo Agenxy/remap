@@ -195,11 +195,20 @@ fn stop_unit_strict(manager: &SystemdManager, unit: &str) -> io::Result<()> {
     }
 }
 
-pub(crate) fn stop_resolver_if_active(manager: &SystemdManager) -> io::Result<()> {
-    if manager.observed_state(RESOLVER_UNIT)? == "active" {
-        manager.stop(RESOLVER_UNIT)?;
+/// Stops the resolver supervisor and returns the state it was in, or nothing
+/// when it was not running. One that systemd is about to restart counts as
+/// running: it would otherwise return in the middle of a lifecycle operation.
+pub(crate) fn stop_resolver_if_running(manager: &SystemdManager) -> io::Result<Option<String>> {
+    let state = manager.observed_state(RESOLVER_UNIT)?;
+    if !resolver_is_running(&state) {
+        return Ok(None);
     }
-    Ok(())
+    manager.stop(RESOLVER_UNIT)?;
+    Ok(Some(state))
+}
+
+fn resolver_is_running(state: &str) -> bool {
+    !matches!(state, "inactive" | "failed" | "not_found")
 }
 
 pub(crate) async fn ensure_active_services(
@@ -256,12 +265,13 @@ pub(crate) async fn ensure_service_health_with_plan(
     {
         drop(resolver_authority.take());
         if manager.observed_state(RESOLVER_UNIT)? != "active" {
+            stop_resolver_if_running(manager)?;
             manager.start(RESOLVER_UNIT)?;
         }
         return accept_resolver_health(manager, generation.daemon_uid).await;
     }
 
-    stop_resolver_if_active(manager)?;
+    stop_resolver_if_running(manager)?;
     if daemon_plan_observed && let Some(identity) = daemon_plan_identity {
         invalidate_plan_identity(generation.daemon_uid, identity).await?;
     }
@@ -325,4 +335,19 @@ fn activation_record() -> io::Result<Option<(remap_linux::ActivationPhase, Resol
                 )
             })
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolver_is_running;
+
+    #[test]
+    fn a_supervisor_about_to_restart_counts_as_running() {
+        for state in ["active", "activating", "deactivating", "reloading"] {
+            assert!(resolver_is_running(state));
+        }
+        for state in ["inactive", "failed", "not_found"] {
+            assert!(!resolver_is_running(state));
+        }
+    }
 }
