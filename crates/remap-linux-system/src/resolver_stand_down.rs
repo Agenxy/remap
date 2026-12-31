@@ -24,6 +24,8 @@ use crate::supervisor::SupervisorConfig;
 /// Well inside systemd's own stop timeout. The restoration is journaled, so
 /// one that is cut off resumes when the service starts.
 const STAND_DOWN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a change the network manager already accepted may take to show.
+const LATE_CHANGE: Duration = Duration::from_secs(1);
 const STAND_DOWN_RETRY: Duration = Duration::from_millis(250);
 
 /// Restores ordinary DNS after the supervisor ended. `requested` says that it
@@ -41,9 +43,10 @@ pub(crate) async fn stand_down(config: SupervisorConfig, requested: bool) -> io:
     {
         return Ok(());
     }
-    let deadline = tokio::time::Instant::now() + STAND_DOWN_TIMEOUT;
+    let started = tokio::time::Instant::now();
+    let deadline = started + STAND_DOWN_TIMEOUT;
     let bypassed = loop {
-        match attempt(&config, requested) {
+        match attempt(&config, requested, started.elapsed() >= LATE_CHANGE) {
             Ok(Attempt::Settled(bypassed)) => break bypassed,
             Ok(Attempt::Again) => {}
             Err(error) => return Err(error),
@@ -111,8 +114,11 @@ const fn remaining(
     }
 }
 
-fn attempt(config: &SupervisorConfig, requested: bool) -> io::Result<Attempt> {
-    if !SystemdResolved::holds_link(config.link).map_err(platform_error)? {
+fn attempt(config: &SupervisorConfig, requested: bool, waited: bool) -> io::Result<Attempt> {
+    let Some(held) = settled(SystemdResolved::holds_link(config.link))? else {
+        return Ok(Attempt::Again);
+    };
+    if !held {
         return Ok(Attempt::Settled(None));
     }
     let mut transaction = match NativeResolverTransaction::connect(config) {
@@ -129,6 +135,12 @@ fn attempt(config: &SupervisorConfig, requested: bool) -> io::Result<Attempt> {
     let link_uses_remap = link.dns_servers() == record.owned().dns_servers();
     let bypassed_before = record.rearm_after_healthy().is_some();
     match remaining(record.phase(), bypassed_before, link_uses_remap) {
+        // A change sent just before the supervisor ended may still arrive.
+        Remaining::Nothing
+            if !waited && matches!(record.phase(), ActivationPhase::Applying { .. }) =>
+        {
+            Ok(Attempt::Again)
+        }
         Remaining::Nothing => Ok(Attempt::Settled(None)),
         Remaining::Finish => settled(transaction.recover()).map(|_recovered| Attempt::Again),
         Remaining::Undo => settled(transaction.abort_activation()).map(|_undone| Attempt::Again),

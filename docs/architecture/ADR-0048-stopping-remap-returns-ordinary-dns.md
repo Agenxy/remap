@@ -66,10 +66,11 @@ It writes nothing when:
 - the installation is not complete, as after an interrupted update. `make
   recover` accounts for the link then;
 - the computer is shutting down or restarting. Its link settings end with it;
-- the link no longer uses Remap's DNS, since names already resolve there, or
-  systemd-resolved is not running or the adapter is gone, since there are no
-  settings to restore. Waiting for systemd-resolved here would delay its own
-  restart, which waits for this step.
+- the link no longer uses Remap's DNS, since names already resolve there. Only a
+  cut-off bypass is still finished, and a cut-off return to Remap DNS undone;
+- systemd-resolved is not running, or the adapter is gone. Waiting for
+  systemd-resolved here would delay its own restart, which waits for this step
+  and then starts the supervisor again.
 
 **A lifecycle operation stops a supervisor that is about to restart.** It used
 to stop only an active one, and relied on stopping the daemon for the rest.
