@@ -33,10 +33,7 @@ pub(crate) fn install(
             generation.link
         ),
         "publish a root-authenticated private upstream plan to remapd".to_owned(),
-        format!(
-            "run remapd as {}, able to read that account's home directory and to listen on ports below 1024",
-            generation.account
-        ),
+        service_rights(&generation.account, sees_home(&generation.account)),
     ];
     if operation == Operation::Install {
         let mut directories = generation
@@ -90,6 +87,23 @@ pub(crate) fn update_publications(
     }
     effects.sort_by(|left, right| left.path.cmp(&right.path));
     effects
+}
+
+/// What the service account may do, as the owner approves it.
+fn service_rights(account: &str, sees_home: bool) -> String {
+    let home = if sees_home {
+        "able to read that account's home directory and to listen"
+    } else {
+        "able to listen"
+    };
+    format!("run remapd as {account}, {home} on ports below 1024")
+}
+
+fn sees_home(account: &str) -> bool {
+    nix::unistd::User::from_name(account)
+        .ok()
+        .flatten()
+        .is_some_and(|user| remap_linux::service_sees_home(&user.dir))
 }
 
 const fn runtime_effect(operation: Operation) -> &'static str {
@@ -207,6 +221,18 @@ fn active_runtime_requires_recovery(snapshot: &StateSnapshot) -> bool {
 mod tests {
     use crate::install_model::tests::generation;
     use crate::lifecycle_contract::Operation;
+
+    #[test]
+    fn the_preview_says_whether_the_service_reads_a_home() {
+        assert_eq!(
+            super::service_rights("ada", true),
+            "run remapd as ada, able to read that account's home directory and to listen on ports below 1024"
+        );
+        assert_eq!(
+            super::service_rights("remap", false),
+            "run remapd as remap, able to listen on ports below 1024"
+        );
+    }
 
     /// The installer refuses a created path that names a previous owner, and
     /// a removed one that names a next owner. An update that added a manual

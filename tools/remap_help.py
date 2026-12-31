@@ -43,6 +43,7 @@ CLI-only installation defaults to PREFIX=~/.local. Native installation asks
 for administrator approval. macOS requires a reviewed Xcode build listed in
 platforms/macos/XCODE_VERSION. Linux selects exactly one supported primary DNS
 link; otherwise use REMAP_LINUX_LINK=<interface index> from its typed candidate
-list. The index identifies the host interface whose DNS scope Remap will own. See
+list. The index identifies the host interface whose DNS scope Remap will own.
+REMAP_LINUX_ACCOUNT=<account> runs the service as that account, not yours. See
 docs/tutorials/first-map-linux.md for the complete native workflow."""
     )

@@ -285,7 +285,10 @@ async fn inspect_runtime(data_dir: Option<&Path>) -> RuntimeInspection {
             );
         }
         Err(error) => {
-            return RuntimeInspection::unavailable(format!("unavailable ({})", error.code));
+            return RuntimeInspection::unavailable(format!(
+                "unavailable ({}): {}",
+                error.code, error.message
+            ));
         }
     };
     let status = match client.execute(Command::Status).await {

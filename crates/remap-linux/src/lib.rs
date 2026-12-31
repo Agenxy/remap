@@ -50,6 +50,6 @@ pub use socket_adoption::{
 };
 pub use systemd::{
     ActivationEnvironment, DescriptorKind, DescriptorSpec, ResolverSupervisorIdentity,
-    ResolverSupervisorLink, ServiceIdentity, SocketContract, SystemdUnitSet,
+    ResolverSupervisorLink, ServiceIdentity, SocketContract, SystemdUnitSet, service_sees_home,
 };
 pub use transaction::{ActivationStore, ResolverStartupObservation, ResolverTransaction};

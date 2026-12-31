@@ -131,8 +131,11 @@ private final class HealthDNSServer: @unchecked Sendable {
         tcpListener = try NWListener(using: parameters)
     }
 
+    /// The last reference may be released on `queue` itself, where waiting for
+    /// it would trap. Nothing else can reach the connections by then.
     deinit {
-        stop()
+        cancelListeners()
+        connections.forEach { $0.cancel() }
     }
 
     func start() async throws {
@@ -152,16 +155,20 @@ private final class HealthDNSServer: @unchecked Sendable {
     }
 
     func stop() {
+        cancelListeners()
+        queue.sync {
+            connections.forEach { $0.cancel() }
+            connections.removeAll()
+        }
+    }
+
+    private func cancelListeners() {
         tcpListener.stateUpdateHandler = nil
         tcpListener.newConnectionHandler = nil
         tcpListener.cancel()
         udpListener?.stateUpdateHandler = nil
         udpListener?.newConnectionHandler = nil
         udpListener?.cancel()
-        queue.sync {
-            connections.forEach { $0.cancel() }
-            connections.removeAll()
-        }
     }
 
     private func start(

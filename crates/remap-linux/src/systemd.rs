@@ -303,9 +303,7 @@ impl ServiceIdentity {
     /// carry unambiguously, changes nothing.
     #[must_use]
     pub fn with_home(mut self, home: &Path) -> Self {
-        let is_account_home =
-            home.parent() == Some(Path::new("/home")) && home.file_name().is_some();
-        self.home = (is_account_home && valid_executable(home)).then(|| home.to_owned());
+        self.home = service_sees_home(home).then(|| home.to_owned());
         self
     }
 }
@@ -438,6 +436,15 @@ fn render_service(
         identity.group,
         identity.executable.display()
     )
+}
+
+/// Whether the daemon may read its account's `home`: one directly under
+/// `/home`, with a path a unit file carries unambiguously (ADR-0045).
+#[must_use]
+pub fn service_sees_home(home: &Path) -> bool {
+    home.parent() == Some(Path::new("/home"))
+        && home.file_name().is_some()
+        && valid_executable(home)
 }
 
 /// What the daemon sees of home directories: nothing, or only its own
