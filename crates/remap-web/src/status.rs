@@ -66,8 +66,8 @@ pub(crate) fn http_status(diagnostic: &Diagnostic) -> StatusCode {
     STATUSES
         .iter()
         .find(|(code, _)| *code == diagnostic.code)
-        .map_or_else(
-            || {
+        .map_or(
+            {
                 if diagnostic.retryable {
                     StatusCode::SERVICE_UNAVAILABLE
                 } else {

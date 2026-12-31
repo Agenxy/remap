@@ -4,7 +4,7 @@ Remap follows semantic versioning while the public interfaces are still young.
 Every release keeps source installation, signed distribution, and supported
 platform claims separate.
 
-## 0.2.2 - 2026-12-16
+## 0.2.2 - 2026-12-31
 
 - A macOS upgrade that empties a network's DNS servers no longer stops Remap.
   macOS 27.4 changed Wi-Fi's servers from Remap's to an empty list. Remap
@@ -72,6 +72,8 @@ platform claims separate.
   seconds when the computer has a second connection. It switches in under half
   a second, and mapped names usually return 5 seconds after the cable is back
   (ADR-0049).
+- All libraries and build tools are on their current releases. Building Remap
+  now needs mise 2026.12.22 and uses Rust 1.101.
 
 ## 0.2.1 - 2026-11-28
 

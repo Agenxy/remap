@@ -238,7 +238,7 @@ the private mapping database.
 ## Build from source instead
 
 Contributors can use the source lifecycle, which requires GNU Make, `mise`
-2026.10.23, and the full Xcode version at one of the reviewed builds listed in
+2026.12.22, and the full Xcode version at one of the reviewed builds listed in
 [`platforms/macos/XCODE_VERSION`](../../platforms/macos/XCODE_VERSION):
 
 ```sh

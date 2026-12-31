@@ -16,7 +16,7 @@ func launchdBootoutWaitsForSIGTERMedToDisappearBeforeReturning() throws {
 }
 
 @Test
-func launchdBootoutNamesTheJobWhenTeardownTimesOut() throws {
+func launchdBootoutNamesTheJobWhenTeardownTimesOut() {
     let runner = TeardownRunner(results: [loadedJob(), success(), loadedJob()])
     #expect(throws: InstallError.integrity(
         "launchd did not unload org.agenxy.Remap.daemon before the teardown deadline"
@@ -27,7 +27,7 @@ func launchdBootoutNamesTheJobWhenTeardownTimesOut() throws {
 }
 
 @Test
-func launchdBootoutRefusesAReplacementJobDuringTeardown() throws {
+func launchdBootoutRefusesAReplacementJobDuringTeardown() {
     let runner = TeardownRunner(results: [loadedJob(), success(), loadedJob(program: "/foreign/remapd")])
     #expect(throws: InstallError.collision("launchd service org.agenxy.Remap.daemon")) {
         try NativeMacOSLaunchdController(runner: runner).bootout(
@@ -39,7 +39,7 @@ func launchdBootoutRefusesAReplacementJobDuringTeardown() throws {
 }
 
 @Test
-func launchdBootoutRefusesAReplacedJobBeforeAnyMutation() throws {
+func launchdBootoutRefusesAReplacedJobBeforeAnyMutation() {
     let runner = TeardownRunner(results: [loadedJob(program: "/foreign/remapd")])
     #expect(throws: InstallError.collision("launchd service org.agenxy.Remap.daemon")) {
         try NativeMacOSLaunchdController(runner: runner)

@@ -163,7 +163,7 @@ fn write_doctor(writer: &mut dyn Write, report: &DoctorReport) -> io::Result<()>
 }
 
 fn lookup_line(lookup: &SystemLookup, turned_off: Option<&remap_protocol::DnsTurnedOff>) -> String {
-    let name = lookup.name().map(terminal_text).unwrap_or_default();
+    let name = lookup.name().map_or_default(terminal_text);
     if let Some(turned_off) = turned_off
         && !matches!(lookup, SystemLookup::Matched { .. })
     {

@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 @Test
-func tornJournalRecordFailsClosed() throws {
+func tornJournalRecordFailsClosed() {
     #expect(throws: InstallError.journal("a record is torn or malformed")) {
         try InstallJournalChain.decode([Data("{\"schemaVersion\":".utf8)])
     }

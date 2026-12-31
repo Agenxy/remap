@@ -518,10 +518,7 @@ mod tests {
             assert_eq!(document.unwrap_or_default()["error"]["message"], "m");
         }
         let refused = failed("\nsudo: a password is required\u{1b}[2J\n").document("status");
-        let message = refused
-            .err()
-            .map(|error| format!("{error:?}"))
-            .unwrap_or_default();
+        let message = refused.err().map_or_default(|error| format!("{error:?}"));
         assert!(
             message.contains("sudo: a password is required"),
             "{message}"

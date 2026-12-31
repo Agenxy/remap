@@ -32,7 +32,7 @@ func packagePreflightRecognizesEveryValidatedHistoricalOrganisationMode() {
 }
 
 @Test
-func packagePreflightRejectsPartialAuthorityBeforePayloadMutation() throws {
+func packagePreflightRejectsPartialAuthorityBeforePayloadMutation() {
     #expect(throws: InstallError.self) {
         try RemapLifecyclePackagePreflight(
             exists: { path in
