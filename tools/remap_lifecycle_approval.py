@@ -13,6 +13,10 @@ APPROVAL_PREFIX_LENGTH = 12
 MAX_APPROVAL_LINE_CHARACTERS = 96
 # The one sudo every Remap lifecycle tool runs, on macOS and on Linux.
 SUDO = Path("/usr/bin/sudo")
+# Asks for approval by running a command that does nothing. `sudo -v` would ask
+# for a password even where sudo allows every command without one: it only skips
+# the question when every rule for the account says NOPASSWD.
+APPROVAL_COMMAND = ("/usr/bin/true",)
 # What an administrator password approves, for each operation that asks for one.
 ADMINISTRATOR_PURPOSES = {
     "install": "install its DNS service",
@@ -38,13 +42,13 @@ def administrator_prompt(operation: str) -> str:
 def administrator_command(
     operation: str, *command: str, prompt: bool = True
 ) -> tuple[str, ...]:
-    """Run `command` through sudo with that prompt, or validate sudo without one.
+    """Run `command` through sudo with that prompt, or only ask without one.
 
     `prompt=False` leaves sudo's own question in place, for a sudo that might
     not expand `%p` (see `remap_linux_bootstrap.sudo_expands_prompt`).
     """
     question = ("-p", administrator_prompt(operation)) if prompt else ()
-    return (str(SUDO), *question, *(command or ("-v",)))
+    return (str(SUDO), *question, *(command or APPROVAL_COMMAND))
 
 
 def confirm_approval(
