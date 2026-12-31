@@ -23,6 +23,8 @@ const OWNER_MEMBER: &str = "NameOwnerChanged";
 const RESOLVED_SERVICE: &str = "org.freedesktop.resolve1";
 const NETWORKD_SERVICE: &str = "org.freedesktop.network1";
 const NETWORK_MANAGER_SERVICE: &str = "org.freedesktop.NetworkManager";
+const DEVICE_NAMESPACE: &str = "/org/freedesktop/NetworkManager/Devices";
+const DEVICE_INTERFACE: &str = "org.freedesktop.NetworkManager.Device";
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub(crate) enum ResolverEvent {
@@ -200,7 +202,23 @@ fn event_rules(
     {
         rules.push(owner_rule(service)?);
     }
+    if manager == Some(ResolverLinkManager::NetworkManager) {
+        rules.push(device_rule()?);
+    }
     Ok(rules)
+}
+
+/// Changes to `NetworkManager` devices, such as a pulled cable.
+fn device_rule() -> io::Result<MatchRule<'static>> {
+    MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(NETWORK_MANAGER_SERVICE)
+        .interface(PROPERTIES_INTERFACE)
+        .member(PROPERTIES_MEMBER)
+        .path_namespace(DEVICE_NAMESPACE)
+        .add_arg(DEVICE_INTERFACE)
+        .build()
+        .map_err(|_error| invalid_rule())
 }
 
 fn owner_rule(service: &'static str) -> io::Result<MatchRule<'static>> {
@@ -275,7 +293,11 @@ mod tests {
                 .iter()
                 .map(ToString::to_string)
                 .collect::<BTreeSet<_>>();
-            let expected_count = usize::from(selected != RESOLVED_SERVICE) + 2;
+            let expected_count = match selected {
+                RESOLVED_SERVICE => 2,
+                NETWORK_MANAGER_SERVICE => 4,
+                _ => 3,
+            };
             assert_eq!(encoded.len(), expected_count);
             assert!(encoded.iter().any(|rule| {
                 rule.contains(RESOLVED_SERVICE)

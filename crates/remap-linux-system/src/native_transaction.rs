@@ -152,6 +152,15 @@ impl NativeResolverTransaction {
         }
     }
 
+    /// Whether the link has a physical connection. systemd-resolved itself
+    /// stops using a link without one, so only `NetworkManager` is asked.
+    pub(crate) fn has_carrier(&self) -> remap_linux::LinuxResult<bool> {
+        match self {
+            Self::Systemd { .. } => Ok(true),
+            Self::NetworkManager(transaction) => transaction.has_carrier(),
+        }
+    }
+
     pub(crate) fn recover(&mut self) -> remap_linux::LinuxResult<Option<ActivationRecord>> {
         match self {
             Self::Systemd { transaction, .. } => transaction.recover(),

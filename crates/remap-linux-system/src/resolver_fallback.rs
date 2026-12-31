@@ -28,8 +28,8 @@ use crate::resolver_generation::timestamp_after;
 use crate::resolver_stability::{deadline_reached, seeded};
 use crate::resolver_upstreams::{state_upstreams, upstreams};
 use crate::resolver_worker::{
-    BoundedWorker, EffectCall, SettledCall, call_effect_with_shutdown, load as worker_load,
-    platform_error, startup_observation as worker_startup_observation,
+    BoundedWorker, EffectCall, SettledCall, call_effect_with_shutdown, has_carrier,
+    load as worker_load, platform_error, startup_observation as worker_startup_observation,
 };
 use crate::supervisor::{
     NATIVE_EFFECT_CALL_TIMEOUT, STEADY_STABILITY_INTERVAL, STEADY_STABILITY_TIMEOUT,
@@ -80,6 +80,33 @@ pub(crate) enum BypassCause {
     Unanswered(UpstreamFailure),
     /// The daemon did not answer its resolver channel.
     DaemonUnreachable,
+    /// The link lost its physical connection.
+    Disconnected,
+}
+
+/// How long a connection must stay lost before it counts, so a Wi-Fi network
+/// that hands over between access points keeps Remap DNS.
+const DISCONNECTED_FOR: Duration = Duration::from_millis(400);
+
+/// Restores ordinary DNS once the link has lost its physical connection, and
+/// reports whether it did. `NetworkManager` keeps such a link activated for
+/// about six seconds, and Remap's exclusive DNS there hides the DNS of every
+/// other connection (ADR-0049).
+pub(crate) async fn bypass_if_disconnected(
+    transaction: &BoundedWorker<NativeResolverTransaction>,
+    channel: &SystemChannel,
+    supervised: &mut Supervised,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+) -> io::Result<bool> {
+    if has_carrier(transaction, shutdown).await? {
+        return Ok(false);
+    }
+    tokio::time::sleep(DISCONNECTED_FOR).await;
+    if has_carrier(transaction, shutdown).await? {
+        return Ok(false);
+    }
+    let cause = BypassCause::Disconnected;
+    bypass(transaction, channel, supervised, cause, shutdown).await
 }
 
 /// Restores ordinary DNS when `latest` carries the daemon's verdict that
@@ -145,7 +172,12 @@ async fn bypass(
         return Ok(false);
     };
     let now = supervised.now();
-    let period = supervised.fallback.bypass_period(now);
+    let period = match cause {
+        BypassCause::Disconnected => supervised.fallback.disconnected_period(now),
+        BypassCause::Unanswered(_) | BypassCause::DaemonUnreachable => {
+            supervised.fallback.bypass_period(now)
+        }
+    };
     let settled = native_effect(
         transaction,
         move |transaction| transaction.bypass_observed(&observed, period),
@@ -170,7 +202,7 @@ async fn bypass(
         record.metadata().generation(),
     );
     supervised.record = record;
-    supervised.fallback.note_bypass(now);
+    supervised.fallback.note_bypass_owing(period);
     invalidate_plan(channel, identity).await;
     eprintln!("{}", bypass_line(cause, supervised.fallback.required()));
     stopped_result(stopped).map(|()| true)
@@ -199,6 +231,7 @@ pub(crate) fn bypass_line(cause: BypassCause, period: Duration) -> String {
     let returns = match cause {
         BypassCause::Unanswered(_) => "once they answer or the network offers other resolvers",
         BypassCause::DaemonUnreachable => "once the daemon answers again",
+        BypassCause::Disconnected => "once the connection is back",
     };
     format!(
         "{}; ordinary DNS restored; Remap DNS returns after {} of continuous daemon health {returns}",
@@ -213,6 +246,7 @@ fn cause_summary(cause: BypassCause) -> String {
         BypassCause::DaemonUnreachable => {
             "the Remap daemon is not answering its resolver channel".to_owned()
         }
+        BypassCause::Disconnected => "the network adapter lost its connection".to_owned(),
     }
 }
 
@@ -226,7 +260,8 @@ pub(crate) async fn reconcile_bypassed(
 ) -> io::Result<()> {
     let health = channel.exchange(SystemCommand::ResolverHealth).await;
     let now = supervised.now();
-    supervised.fallback.note_probe(now, health.is_ok());
+    let ready = health.is_ok() && has_carrier(transaction, shutdown).await?;
+    supervised.fallback.note_probe(now, ready);
     let Ok(health) = health else {
         return Ok(());
     };

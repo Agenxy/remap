@@ -67,6 +67,21 @@ pub(crate) async fn startup_observation(
     }
 }
 
+/// Whether the link has a physical connection. A manager that cannot say
+/// counts as connected, so nothing is changed on a guess.
+pub(crate) async fn has_carrier(
+    transaction: &BoundedWorker<NativeResolverTransaction>,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+) -> io::Result<bool> {
+    let call = transaction.call(NATIVE_READ_CALL_TIMEOUT, |transaction| {
+        transaction.has_carrier()
+    });
+    match call_with_shutdown(call, shutdown).await? {
+        BoundedCall::Completed(answer) => Ok(answer.unwrap_or(true)),
+        BoundedCall::TimedOut => Ok(true),
+    }
+}
+
 pub(crate) async fn rebase_comparison(
     transaction: &BoundedWorker<NativeResolverTransaction>,
     record: &ActivationRecord,

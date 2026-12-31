@@ -8,7 +8,8 @@ use crate::channel::SystemChannel;
 use crate::native_transaction::{NativeResolverTransaction, NativeStartupObservation};
 use crate::resolver_events::{ResolverEvent, connect_monitor, next_event};
 use crate::resolver_fallback::{
-    Supervised, bypass_if_unanswered, bypass_unreachable, reconcile_bypassed, startup_bypass,
+    Supervised, bypass_if_disconnected, bypass_if_unanswered, bypass_unreachable,
+    reconcile_bypassed, startup_bypass,
 };
 use crate::resolver_generation::timestamp_after;
 use crate::resolver_stability::{
@@ -261,6 +262,9 @@ async fn reconcile_active(
     supervised: &mut Supervised,
     shutdown: &mut tokio::sync::watch::Receiver<bool>,
 ) -> io::Result<()> {
+    if bypass_if_disconnected(transaction, channel, supervised, shutdown).await? {
+        return Ok(());
+    }
     let Supervised {
         record,
         upstreams: resolver_upstreams,

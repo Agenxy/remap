@@ -157,6 +157,11 @@ fn each_bypass_cause_has_its_own_journal_line() {
         unanswered,
         "upstream DNS not answering: every upstream resolver timed out for the last 4 queries over 3 seconds; ordinary DNS restored; Remap DNS returns after 5 seconds of continuous daemon health once they answer or the network offers other resolvers"
     );
+    let disconnected = bypass_line(BypassCause::Disconnected, Duration::from_secs(5));
+    assert_eq!(
+        disconnected,
+        "the network adapter lost its connection; ordinary DNS restored; Remap DNS returns after 5 seconds of continuous daemon health once the connection is back"
+    );
     let unreachable = bypass_line(BypassCause::DaemonUnreachable, Duration::from_secs(10));
     assert_eq!(
         unreachable,
