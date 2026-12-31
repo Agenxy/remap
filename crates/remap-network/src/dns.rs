@@ -147,7 +147,7 @@ impl DnsEngine {
         response.add_answer(Record::from_rdata(
             query.name().clone(),
             0,
-            RData::TXT(TXT::new(vec![proofs.dns().to_owned()])),
+            RData::TXT(TXT::try_from(proofs.dns().to_owned()).ok()?),
         ));
         Some(encode(&response))
     }
