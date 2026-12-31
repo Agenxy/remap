@@ -365,6 +365,12 @@ where
         self.backend.snapshot()
     }
 
+    /// The physical connection of the selected interface.
+    #[must_use]
+    pub fn carrier(&self) -> crate::Carrier {
+        crate::Carrier::read(&self.backend.interface_name)
+    }
+
     /// Returns a complete observation only while `NetworkManager` reports the
     /// exact managed device as activated.
     ///

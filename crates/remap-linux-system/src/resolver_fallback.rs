@@ -17,8 +17,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use remap_linux::{
-    ActivationPhase, ActivationRecord, LinkIndex, LinuxErrorKind, LinuxResult, RearmDamping,
-    ResolverFallback, same_upstream_set,
+    ActivationPhase, ActivationRecord, Carrier, LinkIndex, LinuxErrorKind, LinuxResult,
+    RearmDamping, ResolverFallback, same_upstream_set,
 };
 use remap_protocol::{SystemCommand, SystemResult, UpstreamFailure};
 
@@ -28,8 +28,8 @@ use crate::resolver_generation::timestamp_after;
 use crate::resolver_stability::{deadline_reached, seeded};
 use crate::resolver_upstreams::{state_upstreams, upstreams};
 use crate::resolver_worker::{
-    BoundedWorker, EffectCall, SettledCall, call_effect_with_shutdown, load as worker_load,
-    platform_error, startup_observation as worker_startup_observation,
+    BoundedWorker, EffectCall, SettledCall, call_effect_with_shutdown, carrier,
+    load as worker_load, platform_error, startup_observation as worker_startup_observation,
 };
 use crate::supervisor::{
     NATIVE_EFFECT_CALL_TIMEOUT, STEADY_STABILITY_INTERVAL, STEADY_STABILITY_TIMEOUT,
@@ -80,6 +80,58 @@ pub(crate) enum BypassCause {
     Unanswered(UpstreamFailure),
     /// The daemon did not answer its resolver channel.
     DaemonUnreachable,
+    /// The link lost its physical connection.
+    Disconnected,
+}
+
+const CARRIER_INTERVAL: Duration = Duration::from_millis(100);
+
+/// How long a connection must stay lost before it counts. A Wi-Fi adapter
+/// loses its connection briefly each time it changes between access points.
+const fn lost_after(carrier: Carrier) -> Option<Duration> {
+    match carrier {
+        Carrier::Present => None,
+        Carrier::Lost => Some(Duration::from_millis(400)),
+        Carrier::WirelessLost => Some(Duration::from_secs(2)),
+    }
+}
+
+/// Whether the connection stays lost, reading it again until it counts as
+/// lost or is back. An error, such as a requested stop, ends the wait.
+pub(crate) async fn stays_lost<R>(mut read: impl FnMut() -> R) -> io::Result<bool>
+where
+    R: Future<Output = io::Result<Carrier>>,
+{
+    let started = tokio::time::Instant::now();
+    while let Some(limit) = lost_after(read().await?) {
+        if started.elapsed() >= limit {
+            return Ok(true);
+        }
+        tokio::time::sleep(CARRIER_INTERVAL).await;
+    }
+    Ok(false)
+}
+
+/// Restores ordinary DNS once the link has lost its physical connection, and
+/// reports whether it did. `NetworkManager` keeps such a link activated for
+/// about six seconds, and Remap's exclusive DNS there hides the DNS of every
+/// other connection (ADR-0049).
+pub(crate) async fn bypass_if_disconnected(
+    transaction: &BoundedWorker<NativeResolverTransaction>,
+    channel: &SystemChannel,
+    supervised: &mut Supervised,
+    shutdown: &mut tokio::sync::watch::Receiver<bool>,
+) -> io::Result<bool> {
+    let stopping = shutdown.clone();
+    let lost = stays_lost(|| {
+        let mut stopping = stopping.clone();
+        async move { carrier(transaction, &mut stopping).await }
+    });
+    if !lost.await? {
+        return Ok(false);
+    }
+    let cause = BypassCause::Disconnected;
+    bypass(transaction, channel, supervised, cause, shutdown).await
 }
 
 /// Restores ordinary DNS when `latest` carries the daemon's verdict that
@@ -145,7 +197,12 @@ async fn bypass(
         return Ok(false);
     };
     let now = supervised.now();
-    let period = supervised.fallback.bypass_period(now);
+    let period = match cause {
+        BypassCause::Disconnected => supervised.fallback.disconnected_period(now),
+        BypassCause::Unanswered(_) | BypassCause::DaemonUnreachable => {
+            supervised.fallback.bypass_period(now)
+        }
+    };
     let settled = native_effect(
         transaction,
         move |transaction| transaction.bypass_observed(&observed, period),
@@ -170,7 +227,7 @@ async fn bypass(
         record.metadata().generation(),
     );
     supervised.record = record;
-    supervised.fallback.note_bypass(now);
+    supervised.fallback.note_bypass_owing(period);
     invalidate_plan(channel, identity).await;
     eprintln!("{}", bypass_line(cause, supervised.fallback.required()));
     stopped_result(stopped).map(|()| true)
@@ -199,6 +256,7 @@ pub(crate) fn bypass_line(cause: BypassCause, period: Duration) -> String {
     let returns = match cause {
         BypassCause::Unanswered(_) => "once they answer or the network offers other resolvers",
         BypassCause::DaemonUnreachable => "once the daemon answers again",
+        BypassCause::Disconnected => "once the connection is back",
     };
     format!(
         "{}; ordinary DNS restored; Remap DNS returns after {} of continuous daemon health {returns}",
@@ -213,6 +271,7 @@ fn cause_summary(cause: BypassCause) -> String {
         BypassCause::DaemonUnreachable => {
             "the Remap daemon is not answering its resolver channel".to_owned()
         }
+        BypassCause::Disconnected => "the network adapter lost its connection".to_owned(),
     }
 }
 
@@ -226,7 +285,8 @@ pub(crate) async fn reconcile_bypassed(
 ) -> io::Result<()> {
     let health = channel.exchange(SystemCommand::ResolverHealth).await;
     let now = supervised.now();
-    supervised.fallback.note_probe(now, health.is_ok());
+    let ready = health.is_ok() && carrier(transaction, shutdown).await? == Carrier::Present;
+    supervised.fallback.note_probe(now, ready);
     let Ok(health) = health else {
         return Ok(());
     };

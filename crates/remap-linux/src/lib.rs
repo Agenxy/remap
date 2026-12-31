@@ -5,6 +5,7 @@
 //! privileged installer and from the portable data plane. It does not install
 //! units, select a user's active network link, or claim a live Linux path.
 
+mod carrier;
 mod digest;
 mod environment;
 mod error;
@@ -23,6 +24,7 @@ mod socket_adoption;
 mod systemd;
 mod transaction;
 
+pub use carrier::Carrier;
 pub use environment::{
     ResolverBackendKind, ResolverEnvironment, ResolverSupport, UnsupportedResolverReason,
 };

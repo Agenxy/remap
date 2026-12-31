@@ -4,14 +4,14 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use remap_linux::{
-    ActivationRecord, DnsServer, LinkIndex, LinkState, LinuxErrorKind, RecordMetadata,
+    ActivationRecord, Carrier, DnsServer, LinkIndex, LinkState, LinuxErrorKind, RecordMetadata,
 };
 use remap_protocol::{SystemResult, UpstreamFailure, UpstreamFailureCause};
 use uuid::Uuid;
 
 use super::{
     BypassCause, DAEMON_RESTART, Supervised, bypass_line, rearm_permitted, refusal_kind,
-    seconds_phrase, stale_plan_identity, stopped_result, unanswered_summary,
+    seconds_phrase, stale_plan_identity, stays_lost, stopped_result, unanswered_summary,
 };
 use crate::lifecycle_hints::{BYPASS_HINT, bypass_hint};
 use crate::lifecycle_recovery::expected_daemon_plan;
@@ -157,6 +157,11 @@ fn each_bypass_cause_has_its_own_journal_line() {
         unanswered,
         "upstream DNS not answering: every upstream resolver timed out for the last 4 queries over 3 seconds; ordinary DNS restored; Remap DNS returns after 5 seconds of continuous daemon health once they answer or the network offers other resolvers"
     );
+    let disconnected = bypass_line(BypassCause::Disconnected, Duration::from_secs(5));
+    assert_eq!(
+        disconnected,
+        "the network adapter lost its connection; ordinary DNS restored; Remap DNS returns after 5 seconds of continuous daemon health once the connection is back"
+    );
     let unreachable = bypass_line(BypassCause::DaemonUnreachable, Duration::from_secs(10));
     assert_eq!(
         unreachable,
@@ -217,4 +222,30 @@ fn a_stale_plan_is_invalidated_at_the_generation_the_daemon_holds() {
     let other = SystemResult::new(Some(Uuid::from_u128(8)), Some(10), None);
     assert_eq!(stale_plan_identity(&other, activation), None);
     assert_eq!(stale_plan_identity(&health(false), activation), None);
+}
+
+async fn lost_with(readings: Vec<io::Result<Carrier>>, then: Carrier) -> io::Result<bool> {
+    let mut readings = readings.into_iter();
+    stays_lost(|| std::future::ready(readings.next().unwrap_or(Ok(then)))).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_connection_that_stays_lost_restores_ordinary_dns() -> io::Result<()> {
+    assert!(!lost_with(vec![], Carrier::Present).await?);
+    let brief = vec![Ok(Carrier::Lost), Ok(Carrier::Lost)];
+    assert!(!lost_with(brief, Carrier::Present).await?);
+    assert!(lost_with(vec![], Carrier::Lost).await?);
+    let handover = (0..8).map(|_| Ok(Carrier::WirelessLost)).collect();
+    assert!(!lost_with(handover, Carrier::Present).await?);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_requested_stop_ends_the_wait_for_a_connection() {
+    let stopped = vec![
+        Ok(Carrier::Lost),
+        Err(io::Error::from(io::ErrorKind::Interrupted)),
+    ];
+    let ended = lost_with(stopped, Carrier::Lost).await;
+    assert!(ended.is_err_and(|error| error.kind() == io::ErrorKind::Interrupted));
 }

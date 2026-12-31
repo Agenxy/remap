@@ -5,7 +5,7 @@
 use std::io;
 
 use remap_linux::{
-    ActivationRecord, LinkIndex, LinkState, NetworkManagerStartupObservation,
+    ActivationRecord, Carrier, LinkIndex, LinkState, NetworkManagerStartupObservation,
     NetworkManagerTransaction, RecordMetadata, ResolverStartupObservation, ResolverTransaction,
     RootRecordStore, SystemdResolved,
 };
@@ -149,6 +149,16 @@ impl NativeResolverTransaction {
         match self {
             Self::Systemd { transaction, .. } => transaction.snapshot(link),
             Self::NetworkManager(transaction) => transaction.snapshot(),
+        }
+    }
+
+    /// Whether the link has a physical connection. systemd-resolved itself
+    /// stops using a link without one, so this matters only to
+    /// `NetworkManager`.
+    pub(crate) fn carrier(&self) -> Carrier {
+        match self {
+            Self::Systemd { .. } => Carrier::Present,
+            Self::NetworkManager(transaction) => transaction.carrier(),
         }
     }
 

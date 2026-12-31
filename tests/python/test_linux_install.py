@@ -719,6 +719,7 @@ class LinuxLifecycleOrchestratorTests(unittest.TestCase):
             "command": "doctor",
             "ok": True,
             "result": {
+                "authority": "ready",
                 "dns_listener": True,
                 "http_gateway": True,
                 "native_install": True,
@@ -731,9 +732,14 @@ class LinuxLifecycleOrchestratorTests(unittest.TestCase):
 
         remap_linux_install.verify_doctor(document, "0.1.1")
         result = payload_result(document)
-        result["dns_listener"] = False
+        remap_linux_install.verify_doctor(document, "0.1.1", ordinary_dns=True)
+        result["native_install"] = False
+        remap_linux_install.verify_doctor(document, "0.1.1", ordinary_dns=True)
         with self.assertRaisesRegex(RuntimeError, "full readiness"):
             remap_linux_install.verify_doctor(document, "0.1.1")
+        result["dns_listener"] = False
+        with self.assertRaisesRegex(RuntimeError, "full readiness"):
+            remap_linux_install.verify_doctor(document, "0.1.1", ordinary_dns=True)
 
     def test_uninstall_verification_rejects_owned_directory_residue(self) -> None:
         status = LinuxStatus(

@@ -102,12 +102,27 @@ impl ResolverFallback {
         }
     }
 
+    /// The wait owed when the network connection was lost at `now`. That is no
+    /// fault of the daemon, so the wait does not grow.
+    #[must_use]
+    pub fn disconnected_period(&self, now: Duration) -> Duration {
+        match self.armed_since {
+            Some(since) if now.saturating_sub(since) >= self.policy.reset_after => self.policy.base,
+            Some(_) | None => self.required,
+        }
+    }
+
     /// Records a bypass that restored ordinary DNS at `now`.
     pub fn note_bypass(&mut self, now: Duration) {
+        self.note_bypass_owing(self.bypass_period(now));
+    }
+
+    /// Records a bypass that owes `period` before Remap DNS returns.
+    pub const fn note_bypass_owing(&mut self, period: Duration) {
         if self.bypassed {
             return;
         }
-        self.required = self.bypass_period(now);
+        self.required = period;
         self.bypassed = true;
         self.armed_since = None;
         self.healthy_since = None;
@@ -248,6 +263,22 @@ mod tests {
         fallback.note_armed(seconds(16));
         fallback.note_bypass(seconds(316));
         assert_eq!(fallback.required(), seconds(5));
+    }
+
+    #[test]
+    fn a_lost_connection_does_not_lengthen_the_wait() {
+        let mut fallback = ResolverFallback::armed(RearmDamping::STANDARD);
+        for lost in [0, 20, 40, 60] {
+            let period = fallback.disconnected_period(seconds(lost));
+            assert_eq!(period, seconds(5));
+            fallback.note_bypass_owing(period);
+            fallback.note_armed(seconds(lost + 5));
+        }
+        fallback.note_bypass(seconds(70));
+        assert_eq!(fallback.required(), seconds(10));
+        fallback.note_armed(seconds(80));
+        assert_eq!(fallback.disconnected_period(seconds(90)), seconds(10));
+        assert_eq!(fallback.disconnected_period(seconds(380)), seconds(5));
     }
 
     #[test]

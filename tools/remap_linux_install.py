@@ -593,7 +593,11 @@ def verify_installed_product(
                 f"the Linux transaction did not publish the approved path {path}"
             )
     verify_installed_assets(root)
-    verify_doctor(_json_command(doctor, root), version)
+    # Only an active installation on ordinary DNS carries a hint (ADR-0036).
+    ordinary_dns = status.installation_state == "active" and status.hint is not None
+    verify_doctor(_json_command(doctor, root), version, ordinary_dns=ordinary_dns)
+    if status.hint is not None:
+        print(f"Note: {terminal_text(status.hint)}")
 
 
 def doctor_command(person: NativeAccount, service: NativeAccount) -> tuple[str, ...]:
@@ -738,8 +742,14 @@ def _require_exact(expected: Path, installed: Path) -> None:
         raise RuntimeError(f"the installed Linux asset differs from {expected.name}")
 
 
-def verify_doctor(document: dict[str, object], version: str) -> None:
-    """Require the installed CLI to prove complete authenticated readiness."""
+def verify_doctor(
+    document: dict[str, object], version: str, *, ordinary_dns: bool = False
+) -> None:
+    """Require the installed CLI to prove complete authenticated readiness.
+
+    While the native lifecycle reports ordinary DNS, the daemon may rightly
+    hold no resolver plan, so only that part of its readiness may be absent.
+    """
     result = document.get("result")
     if not isinstance(result, dict):
         raise TypeError("the installed Linux doctor omitted its result")
@@ -749,7 +759,11 @@ def verify_doctor(document: dict[str, object], version: str) -> None:
         or document.get("ok") is not True
         or document.get("command") != "doctor"
         or data.get("version") != version
-        or data.get("native_install") is not True
+        or data.get("authority") != "ready"
+        or not (
+            data.get("native_install") is True
+            or (ordinary_dns and data.get("native_install") is False)
+        )
         or data.get("dns_listener") is not True
         or data.get("http_gateway") is not True
         or data.get("telemetry") != "none"

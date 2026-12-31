@@ -68,6 +68,10 @@ platform claims separate.
   build says so and signs anyway. `make name-signing-keys` renames them all at
   once, and only keys that are provably Remap's: the release key must match its
   pinned certificate (ADR-0043).
+- On Linux, pulling the network cable no longer stops every lookup for 6
+  seconds when the computer has a second connection. It switches in under half
+  a second, and mapped names usually return 5 seconds after the cable is back
+  (ADR-0049).
 
 ## 0.2.1 - 2026-11-28
 
