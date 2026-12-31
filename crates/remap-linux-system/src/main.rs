@@ -54,6 +54,8 @@ mod resolver_generation;
 #[cfg(target_os = "linux")]
 mod resolver_stability;
 #[cfg(target_os = "linux")]
+mod resolver_stand_down;
+#[cfg(target_os = "linux")]
 mod resolver_upstreams;
 #[cfg(target_os = "linux")]
 mod resolver_worker;
@@ -106,6 +108,8 @@ enum Command {
     Recover(RecoverArguments),
     /// Stabilizes and supervises one exact manager-bound resolver link.
     Serve(SupervisorArguments),
+    /// Restores ordinary DNS after systemd saw the supervisor end.
+    StandDown(SupervisorArguments),
     /// Stabilizes, restores, and removes one exact manager-bound activation.
     Deactivate(SupervisorArguments),
     /// Authorizes one systemd start against exact generation and lease state.
@@ -128,6 +132,7 @@ impl Command {
             Self::Uninstall(_) => "uninstall",
             Self::Recover(_) => "recover",
             Self::Serve(_) => "serve",
+            Self::StandDown(_) => "stand-down",
             Self::Deactivate(_) => "deactivate",
             Self::AuthorizeRuntime => "authorize-runtime",
         }
@@ -396,12 +401,8 @@ fn run(arguments: Arguments) -> std::io::Result<String> {
                 &runtime.block_on(lifecycle_contract::status(None))?,
             )
         }
-        Command::Serve(config) => {
-            runtime.block_on(supervisor::serve(
-                config.try_into().map_err(platform_error)?,
-            ))?;
-            Ok(String::new())
-        }
+        Command::Serve(config) => serve_command(&runtime, config),
+        Command::StandDown(config) => stand_down_command(&runtime, config),
         Command::Deactivate(config) => {
             deactivate_command(&runtime, config)?;
             Ok(String::new())
@@ -411,6 +412,32 @@ fn run(arguments: Arguments) -> std::io::Result<String> {
             Ok(String::new())
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn serve_command(
+    runtime: &tokio::runtime::Runtime,
+    config: SupervisorArguments,
+) -> std::io::Result<String> {
+    runtime.block_on(supervisor::serve(
+        config.try_into().map_err(platform_error)?,
+    ))?;
+    Ok(String::new())
+}
+
+/// Runs after systemd saw the supervisor end. systemd names how it ended, and
+/// only an orderly end means that somebody asked for it.
+#[cfg(target_os = "linux")]
+fn stand_down_command(
+    runtime: &tokio::runtime::Runtime,
+    config: SupervisorArguments,
+) -> std::io::Result<String> {
+    let requested = std::env::var("SERVICE_RESULT").is_ok_and(|result| result == "success");
+    runtime.block_on(resolver_stand_down::stand_down(
+        config.try_into().map_err(platform_error)?,
+        requested,
+    ))?;
+    Ok(String::new())
 }
 
 #[cfg(target_os = "linux")]

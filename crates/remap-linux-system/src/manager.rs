@@ -7,6 +7,7 @@ use zbus::{Connection, OwnedObjectPath};
 
 const JOB_MODE: &str = "replace";
 const START_STATE_TIMEOUT: Duration = Duration::from_secs(15);
+const BOUNDED_CALL_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_STATE_TIMEOUT: Duration = remap_protocol::NATIVE_DAEMON_TERMINATION_GRACE;
 const QUIESCE_GRACE: Duration = remap_protocol::NATIVE_DAEMON_TERMINATION_GRACE;
 const STATE_POLL: Duration = Duration::from_millis(25);
@@ -26,8 +27,28 @@ impl SystemdManager {
         })
     }
 
+    /// Connects with a limit on every call, for a caller that must not wait on
+    /// a manager that does not answer.
+    pub(crate) fn connect_bounded() -> io::Result<Self> {
+        Ok(Self {
+            connection: zbus::block_on(
+                zbus::connection::Builder::system()
+                    .method_timeout(BOUNDED_CALL_TIMEOUT)
+                    .build(),
+            )
+            .map_err(manager_error)?,
+        })
+    }
+
     pub(crate) fn reload(&self) -> io::Result<()> {
         zbus::block_on(self.proxy()?.reload()).map_err(manager_error)
+    }
+
+    /// Whether the computer is shutting down or restarting.
+    pub(crate) fn host_is_stopping(&self) -> io::Result<bool> {
+        zbus::block_on(self.proxy()?.system_state())
+            .map(|state| state == "stopping")
+            .map_err(manager_error)
     }
 
     pub(crate) fn start(&self, unit: &str) -> io::Result<()> {
@@ -461,6 +482,9 @@ trait SystemdManagerApi {
 
     #[zbus(name = "GetUnit")]
     fn get_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn system_state(&self) -> zbus::Result<String>;
 }
 
 #[zbus::proxy(

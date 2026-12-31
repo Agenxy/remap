@@ -396,7 +396,10 @@ pub(crate) fn stale_plan_identity(
         .map(|generation| (activation_id, generation))
 }
 
-async fn invalidate_plan(channel: &SystemChannel, (activation_id, generation): (uuid::Uuid, u64)) {
+pub(crate) async fn invalidate_plan(
+    channel: &SystemChannel,
+    (activation_id, generation): (uuid::Uuid, u64),
+) {
     let invalidated = channel
         .exchange(SystemCommand::InvalidateResolverPlan {
             activation_id,
