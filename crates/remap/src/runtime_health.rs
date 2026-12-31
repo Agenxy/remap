@@ -394,7 +394,7 @@ mod tests {
         response.add_answer(Record::from_rdata(
             request.queries[0].name().clone(),
             0,
-            RData::TXT(TXT::new(vec![proof.clone()])),
+            RData::TXT(TXT::try_from(proof.clone())?),
         ));
         assert!(valid_dns_response(&response.to_vec()?, NONCE, &proof));
 
