@@ -448,7 +448,7 @@ fn build_client(
     local_addr: SocketAddr,
 ) -> Result<ProxyClient, NetworkError> {
     let https = HttpsConnectorBuilder::new()
-        .with_native_roots()
+        .with_provider_and_native_roots(rustls::crypto::aws_lc_rs::default_provider())
         .map_err(|error| NetworkError::io("native TLS trust loading", error))?
         .https_or_http()
         .enable_http1()
