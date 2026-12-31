@@ -7,6 +7,7 @@ use zbus::{Connection, OwnedObjectPath};
 
 const JOB_MODE: &str = "replace";
 const START_STATE_TIMEOUT: Duration = Duration::from_secs(15);
+const BOUNDED_CALL_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_STATE_TIMEOUT: Duration = remap_protocol::NATIVE_DAEMON_TERMINATION_GRACE;
 const QUIESCE_GRACE: Duration = remap_protocol::NATIVE_DAEMON_TERMINATION_GRACE;
 const STATE_POLL: Duration = Duration::from_millis(25);
@@ -23,6 +24,19 @@ impl SystemdManager {
     pub(crate) fn connect() -> io::Result<Self> {
         Ok(Self {
             connection: zbus::block_on(Connection::system()).map_err(manager_error)?,
+        })
+    }
+
+    /// Connects with a limit on every call, for a caller that must not wait on
+    /// a manager that does not answer.
+    pub(crate) fn connect_bounded() -> io::Result<Self> {
+        Ok(Self {
+            connection: zbus::block_on(
+                zbus::connection::Builder::system()
+                    .method_timeout(BOUNDED_CALL_TIMEOUT)
+                    .build(),
+            )
+            .map_err(manager_error)?,
         })
     }
 

@@ -37,10 +37,11 @@ platform claims separate.
   computer where your account may use `sudo` without one.
 - On Linux, stopping Remap's services no longer stops ordinary names from
   working. After `systemctl stop remapd` and `start remapd`, no name at all
-  resolved until `remap-resolver` was started too. Remap now returns ordinary
-  DNS before it stops, and takes over again when it starts (ADR-0048).
-- On Linux, Remap starts by itself when the network adapter appears late, as a
-  USB adapter may after a restart. It used to give up after six seconds
+  resolved until `remap-resolver` was started too. Ordinary DNS now returns
+  whenever Remap's DNS service stops, fails or crashes, and Remap takes over
+  again when it runs (ADR-0048).
+- On Linux, Remap starts by itself when the network adapter appears late
+  after a restart. It used to give up after six seconds
   (ADR-0048).
 - On Linux, `remap system status` and the install, update and removal previews
   are readable text. `--json` still prints the full record.

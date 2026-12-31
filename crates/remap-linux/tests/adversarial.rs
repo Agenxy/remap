@@ -939,6 +939,14 @@ fn generated_units_are_loopback_only_and_drop_process_privilege() -> LinuxResult
     assert!(resolver.contains("Wants=network-online.target remapd.service\n"));
     assert!(resolver.contains("Requires=systemd-resolved.service\n"));
     assert!(!resolver.contains("PartOf="));
+    let arguments = |command: &str| {
+        resolver
+            .lines()
+            .find_map(|line| line.split_once(command))
+            .map(|(_directive, arguments)| arguments.to_owned())
+    };
+    assert!(arguments(" serve ").is_some());
+    assert_eq!(arguments(" serve "), arguments(" stand-down "));
     assert!(resolver.contains("After=network-online.target"));
     assert!(!resolver.contains("ExecStartPre="));
     Ok(())

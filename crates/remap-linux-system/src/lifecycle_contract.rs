@@ -163,10 +163,11 @@ pub(crate) struct PreparedRecovery {
     state_digest: [u8; 32],
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct SnapshotNormalization {
     pub(crate) fresh_state_created: bool,
-    pub(crate) resolver_quiesced: bool,
+    /// The state the resolver service was in before this operation stopped it.
+    pub(crate) quiesced_resolver: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -779,7 +780,7 @@ async fn snapshot(
 ) -> io::Result<StateSnapshot> {
     let manager = SystemdManager::connect()?;
     let mut services = service_states(&manager)?;
-    if normalization.resolver_quiesced {
+    if let Some(previous) = normalization.quiesced_resolver {
         let resolver = services
             .iter_mut()
             .find(|service| service.unit == RESOLVER_UNIT)
@@ -789,7 +790,7 @@ async fn snapshot(
                 "the resolver service changed while acquiring transaction authority",
             ));
         }
-        "active".clone_into(&mut resolver.state);
+        resolver.state = previous;
     }
     let selected_link = selected
         .map(SystemdResolved::inspect)

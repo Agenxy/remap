@@ -26,7 +26,7 @@ use crate::resolver_acceptance::{
 };
 use crate::service_health::{
     ensure_daemon_channel, ensure_service_health, ensure_service_health_with_plan,
-    stop_owned_units, stop_resolver_if_active,
+    stop_owned_units, stop_resolver_if_running,
 };
 use crate::source_io::installed_xattrs_safe;
 use crate::supervisor::{self, SupervisorConfig};
@@ -83,7 +83,7 @@ pub(crate) async fn install(
     }
     let resolver_quiesced = previous.is_some();
     if resolver_quiesced {
-        stop_resolver_if_active(&manager)?;
+        stop_resolver_if_running(&manager)?;
     }
     let resolver_store = match acquire_resolver_store() {
         Ok(store) => store,
@@ -95,7 +95,7 @@ pub(crate) async fn install(
     };
     let normalization = crate::lifecycle_contract::SnapshotNormalization {
         fresh_state_created: store.created_state_directory,
-        resolver_quiesced,
+        quiesced_resolver: resolver_quiesced.then(|| "active".to_owned()),
     };
     let first_socket_reservation = first.socket_reservation.take();
     let second = match crate::lifecycle_contract::prepare_install_locked(
@@ -216,7 +216,7 @@ async fn verify_noop_plan(
         update,
         crate::lifecycle_contract::SnapshotNormalization {
             fresh_state_created: store.created_state_directory,
-            resolver_quiesced: false,
+            quiesced_resolver: None,
         },
         None,
     )
@@ -243,7 +243,7 @@ pub(crate) async fn uninstall(approval_token: &str) -> io::Result<()> {
     first.require_token(approval_token)?;
     let manager = SystemdManager::connect()?;
     let mut store = InstallStore::open()?;
-    stop_resolver_if_active(&manager)?;
+    stop_resolver_if_running(&manager)?;
     let mut resolver_authority = match acquire_resolver_store() {
         Ok(store) => Some(store),
         Err(error) => {
@@ -255,7 +255,7 @@ pub(crate) async fn uninstall(approval_token: &str) -> io::Result<()> {
     let second = match crate::lifecycle_contract::prepare_uninstall_locked(
         crate::lifecycle_contract::SnapshotNormalization {
             fresh_state_created: false,
-            resolver_quiesced: true,
+            quiesced_resolver: Some("active".to_owned()),
         },
     )
     .await
@@ -310,11 +310,12 @@ pub(crate) async fn recover_all(approval_token: &str) -> io::Result<()> {
     first.require_token(approval_token)?;
     let manager = SystemdManager::connect()?;
     let mut store = InstallStore::open()?;
-    let resolver_was_active =
-        first.requires_resolver_authority() && manager.observed_state(RESOLVER_UNIT)? == "active";
-    if resolver_was_active {
-        stop_resolver_if_active(&manager)?;
-    }
+    let quiesced_resolver = if first.requires_resolver_authority() {
+        stop_resolver_if_running(&manager)?
+    } else {
+        None
+    };
+    let resolver_was_active = quiesced_resolver.is_some();
     let mut resolver_authority = if first.requires_resolver_authority() {
         match acquire_resolver_store() {
             Ok(authority) => Some(authority),
@@ -331,7 +332,7 @@ pub(crate) async fn recover_all(approval_token: &str) -> io::Result<()> {
     let second = match crate::lifecycle_contract::prepare_recovery_locked(
         crate::lifecycle_contract::SnapshotNormalization {
             fresh_state_created: store.created_state_directory,
-            resolver_quiesced: resolver_was_active,
+            quiesced_resolver,
         },
     )
     .await
@@ -361,7 +362,7 @@ pub(crate) async fn recover_all(approval_token: &str) -> io::Result<()> {
     }
     if let Some(residue) = &second.state_residue {
         if residue.requires_resolver_quiescence() {
-            stop_resolver_if_active(&manager)?;
+            stop_resolver_if_running(&manager)?;
         }
         cleanup::cleanup_state_residue(residue)?;
     }
@@ -505,7 +506,7 @@ async fn restore_resolver_for_uninstall(
     record: &InstallRecord,
     resolver_authority: &mut Option<remap_linux::RootRecordStore>,
 ) -> io::Result<()> {
-    stop_resolver_if_active(manager)?;
+    stop_resolver_if_running(manager)?;
     if remap_linux::RootRecordStore::inspect(Path::new(STATE_DIRECTORY))
         .map_err(platform_error)?
         .is_some()

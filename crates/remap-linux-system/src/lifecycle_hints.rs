@@ -38,4 +38,4 @@ pub(crate) fn bypass_hint(
 
 /// The record does not say which fault caused the bypass, so the hint names
 /// both and points at the journal line that does.
-pub(crate) const BYPASS_HINT: &str = "Remap DNS stopped answering, so ordinary DNS is in effect; Remap DNS returns by itself once the Remap daemon and its upstream resolvers answer again, and the remap-resolver.service journal says which stopped";
+pub(crate) const BYPASS_HINT: &str = "ordinary DNS is in effect because Remap DNS was stopped or stopped answering; Remap DNS returns by itself while remap-resolver.service is running and the Remap daemon and its upstream resolvers answer, and the journal of that service says what happened";

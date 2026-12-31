@@ -35,23 +35,43 @@ what ADR-0036 asks of it: publish the plan to a daemon that comes back, or
 restore ordinary DNS when none does. `Wants=` still starts the daemon when
 systemd restarts the supervisor after a bypass.
 
-**A stopped supervisor restores ordinary DNS first.** On a stop request it
-performs the bypass of ADR-0036, through the same journaled, compare-first
-restoration, within 10 seconds. The next start finds a bypassed record and
-returns Remap DNS after 5 seconds of daemon health. A requested stop is not a
-fault, so it carries the base period and never a longer one.
+**Ordinary DNS returns whenever the supervisor ends.** systemd runs
+`remap-linux-system stand-down` as the unit's `ExecStopPost=`: after a stop at
+any point of the supervisor's work, including its startup, after a failure, and
+after a crash or a kill. It finishes or undoes a journaled step that was cut
+off, adopts a change the network just made, and then performs the bypass of
+ADR-0036 through the same journaled, compare-first restoration. It keeps trying
+for up to 10 seconds while the link is changing.
+
+The supervisor does not do this itself. A process that is starting, failing or
+killed cannot be relied on to clean up, and a stop that arrives between two
+automatic restarts finds no process at all.
+
+The next start finds a bypassed record and returns Remap DNS after a period of
+daemon health. A requested stop is not a fault, so it owes the 5-second base.
+After a failure the period grows as in ADR-0036, so a supervisor that keeps
+failing does not switch DNS back and forth.
 
 It writes nothing when:
 
 - an install, update, repair or removal is running. That operation stops the
-  supervisor itself and accounts for the link. The supervisor learns of it by
-  testing the lifecycle lock, which it never keeps;
+  supervisor itself and accounts for the link. The step learns of it by testing
+  the lifecycle lock, which it never keeps. Because that test can briefly hold
+  the lock, a lifecycle operation tries for it for a quarter of a second;
+- the installation is not complete, as after an interrupted update. `make
+  recover` accounts for the link then;
 - the computer is shutting down or restarting. Its link settings end with it;
-- the record is not active, or the link no longer holds exactly Remap's state.
+- the record is not in effect, or the link no longer holds exactly Remap's
+  state.
+
+**A lifecycle operation stops a supervisor that is about to restart.** It used
+to stop only an active one, and relied on stopping the daemon for the rest.
 
 **A missing adapter is waited for.** The supervisor keeps waiting for an
-adapter that does not exist, as at startup or while a USB adapter is unplugged.
-A different interface at the same index is still a conflict.
+adapter that does not exist yet, as during startup. The installed unit names the
+adapter by its index and its name, so an adapter that returns with a new index,
+as a USB adapter does when it is plugged in again, still needs `make update`. A
+different interface at the same index is still a conflict.
 
 ## Consequences
 
@@ -64,13 +84,14 @@ A different interface at the same index is still a conflict.
   seconds. Ordinary names keep working.
 - Removing Remap while its services are stopped still asks for `make recover`
   first, as before.
-- A supervisor that is killed, rather than stopped, restores nothing. systemd
-  restarts it a second later.
+- When the supervisor crashes, mapped names stop for 5 seconds or longer, where
+  they used to keep working while systemd restarted it. In exchange, ordinary
+  names no longer depend on that restart.
 
 ## Verification
 
-Unit tests cover the decision to restore, the lock test, the missing adapter
-and the unit text. The rest was measured on Ubuntu 24.04 (ARM, `NetworkManager`)
+Unit tests cover which refusals are tried again, the lock test, the missing
+adapter, which states count as running, and the unit text. The rest was measured on Ubuntu 24.04 (ARM, `NetworkManager`)
 in a virtual machine with simulated cables, asking for one ordinary and one
 mapped name ten times a second:
 
@@ -82,9 +103,15 @@ mapped name ten times a second:
 | Stop both, in either order | not at all |
 | Stop both and the sockets | not at all |
 | Restart `remapd` | 0.8 s |
+| Stop `remap-resolver` during its startup | not at all |
+| Kill `remap-resolver`, stop it before its restart | not at all |
+| Kill `remap-resolver` | not at all |
+| Kill `remapd` | 0.8 s |
+| Freeze `remapd` | about 10 s, as before |
 
 When Remap DNS returned after a stop, at most one ordinary query in a run
 failed.
 
-After a restart of the computer, and after an adapter that appeared 50 seconds
+A repair while systemd waited to restart the supervisor completed. After a
+restart of the computer, and after an adapter that appeared 50 seconds
 late, Remap DNS returned without help.

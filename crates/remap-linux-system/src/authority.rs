@@ -3,6 +3,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use nix::fcntl::{Flock, FlockArg};
 use nix::unistd::Uid;
@@ -11,13 +12,22 @@ use crate::installer::{conflict, create_private_directory};
 
 pub(crate) const AUTHORITY_DIRECTORY: &str = "/run/remap-lifecycle-authority";
 const LIFECYCLE_LOCK: &str = "lifecycle.lock";
+const LOCK_ATTEMPTS: u32 = 5;
+const LOCK_RETRY: Duration = Duration::from_millis(50);
 
+/// A supervisor that just ended tests this lock for an instant, so a held one
+/// is tried again briefly before it counts as another lifecycle operation.
 pub(crate) fn acquire_lifecycle() -> io::Result<Flock<File>> {
     ensure_directory()?;
-    acquire_lock(
-        &Path::new(AUTHORITY_DIRECTORY).join(LIFECYCLE_LOCK),
-        Uid::effective().as_raw(),
-    )
+    let path = Path::new(AUTHORITY_DIRECTORY).join(LIFECYCLE_LOCK);
+    let owner_uid = Uid::effective().as_raw();
+    for _attempt in 0..LOCK_ATTEMPTS {
+        if let Ok(lock) = acquire_lock(&path, owner_uid) {
+            return Ok(lock);
+        }
+        std::thread::sleep(LOCK_RETRY);
+    }
+    acquire_lock(&path, owner_uid)
 }
 
 pub(crate) fn resolver_lock_directory() -> io::Result<PathBuf> {

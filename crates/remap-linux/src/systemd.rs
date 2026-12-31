@@ -395,10 +395,8 @@ impl SystemdUnitSet {
 }
 
 fn render_resolver_service(identity: &ResolverSupervisorIdentity) -> String {
-    format!(
-        "[Unit]\nDescription=Remap DNS resolver supervisor\nDocumentation=https://github.com/agenxy/remap\nRequires=systemd-resolved.service\nWants=network-online.target remapd.service\nAfter=network-online.target remapd.service systemd-resolved.service\n\n[Service]\nType=simple\nUser=root\nGroup=root\nExecCondition={} authorize-runtime\nExecStart={} serve --link {} --interface-name {} --manager {} --owner-uid {} --daemon-uid {} --record-dir {} --system-socket {}\nRestart=on-failure\nRestartSec=1s\nSyslogIdentifier=remap-resolver\nStateDirectory=remap-system\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nCapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_NET_ADMIN\nAmbientCapabilities=CAP_DAC_OVERRIDE CAP_NET_ADMIN\nPrivateDevices=yes\nPrivateTmp=yes\nProtectClock=yes\nProtectControlGroups=yes\nProtectHome=yes\nProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectSystem=strict\nLockPersonality=yes\nMemoryDenyWriteExecute=yes\nRestrictAddressFamilies=AF_UNIX\nRestrictNamespaces=yes\nRestrictRealtime=yes\nSystemCallArchitectures=native\n\n[Install]\nWantedBy=multi-user.target\n",
-        identity.executable.display(),
-        identity.executable.display(),
+    let supervisor = format!(
+        "--link {} --interface-name {} --manager {} --owner-uid {} --daemon-uid {} --record-dir {} --system-socket {}",
         identity.link.get(),
         identity.interface_name,
         resolver_manager_name(identity.manager),
@@ -406,6 +404,10 @@ fn render_resolver_service(identity: &ResolverSupervisorIdentity) -> String {
         identity.daemon_uid,
         identity.record_directory.display(),
         identity.system_socket.display(),
+    );
+    let executable = identity.executable.display();
+    format!(
+        "[Unit]\nDescription=Remap DNS resolver supervisor\nDocumentation=https://github.com/agenxy/remap\nRequires=systemd-resolved.service\nWants=network-online.target remapd.service\nAfter=network-online.target remapd.service systemd-resolved.service\n\n[Service]\nType=simple\nUser=root\nGroup=root\nExecCondition={executable} authorize-runtime\nExecStart={executable} serve {supervisor}\nExecStopPost={executable} stand-down {supervisor}\nRestart=on-failure\nRestartSec=1s\nSyslogIdentifier=remap-resolver\nStateDirectory=remap-system\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nCapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_NET_ADMIN\nAmbientCapabilities=CAP_DAC_OVERRIDE CAP_NET_ADMIN\nPrivateDevices=yes\nPrivateTmp=yes\nProtectClock=yes\nProtectControlGroups=yes\nProtectHome=yes\nProtectHostname=yes\nProtectKernelLogs=yes\nProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectSystem=strict\nLockPersonality=yes\nMemoryDenyWriteExecute=yes\nRestrictAddressFamilies=AF_UNIX\nRestrictNamespaces=yes\nRestrictRealtime=yes\nSystemCallArchitectures=native\n\n[Install]\nWantedBy=multi-user.target\n",
     )
 }
 
