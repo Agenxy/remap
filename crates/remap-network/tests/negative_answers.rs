@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Over real UDP sockets, a name looked up before it was mapped is forgotten
-//! within seconds, and answers as soon as the mapping exists (ADR-0047).
+//! Over real UDP sockets, Remap passes on "no such name" with a lifetime of
+//! seconds, and answers as soon as the mapping exists (ADR-0047). What a
+//! system's own cache does with that lifetime is not covered here.
 
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -52,7 +53,7 @@ async fn ask(server: SocketAddr, name: &str) -> Result<Message, Box<dyn Error>> 
 }
 
 #[tokio::test]
-async fn a_name_looked_up_before_it_was_mapped_is_soon_forgotten() -> Result<(), Box<dyn Error>> {
+async fn a_missing_name_is_passed_on_with_a_short_lifetime() -> Result<(), Box<dyn Error>> {
     let upstream = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let config = DnsRuntimeConfig::new(
         (Ipv4Addr::LOCALHOST, 0).into(),

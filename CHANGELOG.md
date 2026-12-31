@@ -30,9 +30,10 @@ platform claims separate.
   ports below 1024 such as `web=80`. Supgang stays optional. For this the
   Remap service can read its own account's home directory, and no other
   (ADR-0045).
-- A name you add works within seconds, even if something looked it up before
-  you added it. macOS and Linux could remember "no such name" for up to a day.
-  Remap now lets them keep that answer for five seconds (ADR-0047).
+- On Linux, a name you add works within seconds, even if something looked it
+  up before you added it. Linux could remember "no such name" for up to two
+  hours. Remap now lets it keep that answer for five seconds (ADR-0047). macOS
+  still keeps such answers for longer.
 - On Linux, Remap's service can run as an account of its own instead of yours:
   `REMAP_LINUX_ACCOUNT=remap make install`. You then manage names with
   `sudo remap` (ADR-0046).

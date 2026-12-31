@@ -312,7 +312,7 @@ fn probe_query() -> Option<Vec<u8>> {
 /// the upstream gave, which it would cache as true, and a `NOERROR` with no
 /// data is cached as the name having no address. SERVFAIL says only that
 /// this resolution failed, is barely cached, and keeps the forwarder from
-/// rewriting answers.
+/// changing what an answer says.
 fn refuse_rebinding(response: Vec<u8>) -> Result<Vec<u8>, NetworkError> {
     let Ok(message) = Message::from_vec(&response) else {
         return Ok(response);

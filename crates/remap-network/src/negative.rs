@@ -3,8 +3,8 @@
 //! (ADR-0047).
 //!
 //! Any name may be mapped a moment after somebody looked it up. The answer
-//! they got came from upstream with a lifetime of up to a day, and until it
-//! ran out the system's cache hid the new mapping.
+//! they got came from upstream with a lifetime of its own, and until that ran
+//! out the system's cache hid the new mapping.
 
 use hickory_proto::rr::RecordType;
 
@@ -14,15 +14,22 @@ pub(crate) const NEGATIVE_ANSWER_SECONDS: u32 = 5;
 const HEADER_BYTES: usize = 12;
 const QUESTION_TAIL_BYTES: usize = 4;
 const RECORD_HEAD_BYTES: usize = 10;
+/// `DNAME` (RFC 6672).
+const DELEGATION_NAME: u16 = 39;
+/// `TSIG` (RFC 8945).
+const TRANSACTION_SIGNATURE: u16 = 250;
 
-/// Lowers the lifetime of every authority record in a negative answer.
+/// Lowers the lifetime of every answer and authority record in a negative
+/// answer that a cache may keep.
 ///
-/// Only an answer that carries its zone's `SOA` as authority is negative
-/// (RFC 2308), and clients take the lifetime from that record. The rest of the
-/// packet keeps its exact bytes, and a lifetime is never raised. A signature
+/// Such an answer carries its zone's `SOA` as authority (RFC 2308), which is
+/// where caches take the lifetime from, and holds no records of the kind asked
+/// for: at most the aliases that led to the missing name. An alias can hide a
+/// new mapping just as well, so it is lowered too. The rest of the packet
+/// keeps its exact bytes, and a lifetime is never raised. A DNSSEC signature
 /// stays valid, since it covers the original lifetime and not the remaining
-/// one. A packet that cannot be walked to the end of its authority section is
-/// returned unchanged.
+/// one. A transaction signature covers every byte, so an answer with one is
+/// returned unchanged, as is a packet that cannot be walked to its end.
 pub(crate) fn shorten_negative_answer(mut packet: Vec<u8>) -> Vec<u8> {
     let Some(lifetimes) = negative_lifetimes(&packet) else {
         return packet;
@@ -38,19 +45,26 @@ pub(crate) fn shorten_negative_answer(mut packet: Vec<u8>) -> Vec<u8> {
     packet
 }
 
-/// Where each authority record keeps its lifetime, if one of them is a `SOA`.
+/// Where each answer and authority record of a negative answer keeps its
+/// lifetime.
 fn negative_lifetimes(packet: &[u8]) -> Option<Vec<usize>> {
     let questions = short(packet, 4)?;
     let answers = short(packet, 6)?;
     let authorities = short(packet, 8)?;
+    let additionals = short(packet, 10)?;
     let mut offset = HEADER_BYTES;
     for _ in 0..questions {
         offset = after_name(packet, offset)?.checked_add(QUESTION_TAIL_BYTES)?;
     }
-    for _ in 0..answers {
-        offset = after_record(packet, after_name(packet, offset)?)?;
-    }
     let mut lifetimes = Vec::new();
+    for _ in 0..answers {
+        let head = after_name(packet, offset)?;
+        if !leads_elsewhere(short(packet, head)?) {
+            return None;
+        }
+        lifetimes.push(head + 4);
+        offset = after_record(packet, head)?;
+    }
     let mut negative = false;
     for _ in 0..authorities {
         let head = after_name(packet, offset)?;
@@ -58,7 +72,22 @@ fn negative_lifetimes(packet: &[u8]) -> Option<Vec<usize>> {
         lifetimes.push(head + 4);
         offset = after_record(packet, head)?;
     }
+    for _ in 0..additionals {
+        let head = after_name(packet, offset)?;
+        if short(packet, head)? == TRANSACTION_SIGNATURE {
+            return None;
+        }
+        offset = after_record(packet, head)?;
+    }
     negative.then_some(lifetimes)
+}
+
+/// Whether a record only points on to another name, or signs one that does.
+fn leads_elsewhere(kind: u16) -> bool {
+    [RecordType::CNAME, RecordType::RRSIG]
+        .map(u16::from)
+        .contains(&kind)
+        || kind == DELEGATION_NAME
 }
 
 fn after_record(packet: &[u8], head: usize) -> Option<usize> {
@@ -89,7 +118,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use hickory_proto::op::{Message, OpCode, Query, ResponseCode};
-    use hickory_proto::rr::rdata::{A, NS, SOA};
+    use hickory_proto::rr::rdata::{A, CNAME, NS, SOA};
     use hickory_proto::rr::{Name, RData, Record, RecordType};
 
     use super::{NEGATIVE_ANSWER_SECONDS, shorten_negative_answer};
@@ -150,6 +179,42 @@ mod tests {
             RData::NS(NS(Name::from_ascii("ns.example.com.")?)),
         ));
         let packet = message.to_vec()?;
+        assert_eq!(shorten_negative_answer(packet.clone()), packet);
+        Ok(())
+    }
+
+    #[test]
+    fn an_alias_to_a_missing_name_is_forgotten_too() -> Checked {
+        let mut message = unanswered(86_400)?;
+        message.add_answer(Record::from_rdata(
+            Name::from_ascii("next.wireworks.internal.")?,
+            3600,
+            RData::CNAME(CNAME(Name::from_ascii("gone.example.")?)),
+        ));
+        let shortened = Message::from_vec(&shorten_negative_answer(message.to_vec()?))?;
+        assert_eq!(shortened.answers[0].ttl, NEGATIVE_ANSWER_SECONDS);
+        assert_eq!(shortened.authorities[0].ttl, NEGATIVE_ANSWER_SECONDS);
+        Ok(())
+    }
+
+    #[test]
+    fn a_found_address_keeps_its_lifetime_beside_a_zone_record() -> Checked {
+        let mut message = unanswered(86_400)?;
+        message.add_answer(Record::from_rdata(
+            Name::from_ascii("next.wireworks.internal.")?,
+            3600,
+            RData::A(A(Ipv4Addr::new(192, 0, 2, 7))),
+        ));
+        let packet = message.to_vec()?;
+        assert_eq!(shorten_negative_answer(packet.clone()), packet);
+        Ok(())
+    }
+
+    #[test]
+    fn a_signed_transaction_keeps_its_exact_bytes() -> Checked {
+        let mut packet = unanswered(86_400)?.to_vec()?;
+        packet[11] += 1;
+        packet.extend([0, 0, 250, 0, 255, 0, 0, 0, 0, 0, 0]);
         assert_eq!(shorten_negative_answer(packet.clone()), packet);
         Ok(())
     }
