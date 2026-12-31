@@ -33,6 +33,8 @@ platform claims separate.
 - On Linux, Remap's service can run as an account of its own instead of yours:
   `REMAP_LINUX_ACCOUNT=remap make install`. You then manage names with
   `sudo remap` (ADR-0046).
+- Installing, updating and removing Remap no longer asks for a password on a
+  computer where your account may use `sudo` without one.
 - On Linux, `remap system status` and the install, update and removal previews
   are readable text. `--json` still prints the full record.
 - `remap console` opens a full-screen terminal interface. `remap web` serves

@@ -35,12 +35,19 @@ class AdministratorPromptTests(unittest.TestCase):
     def test_validation_and_commands_carry_the_prompt(self) -> None:
         prompt = administrator_prompt("install")
         self.assertEqual(
-            administrator_command("install"), ("/usr/bin/sudo", "-p", prompt, "-v")
+            administrator_command("install"),
+            ("/usr/bin/sudo", "-p", prompt, "/usr/bin/true"),
         )
         self.assertEqual(
             administrator_command("install", "/bin/mkdir", "/x"),
             ("/usr/bin/sudo", "-p", prompt, "/bin/mkdir", "/x"),
         )
+
+    def test_asking_never_validates_sudo_itself(self) -> None:
+        # `sudo -v` demands a password from an account that also has a rule
+        # without NOPASSWD, such as membership of Ubuntu's sudo group.
+        self.assertNotIn("-v", administrator_command("install"))
+        self.assertTrue(Path(administrator_command("install")[-1]).is_file())
 
     def test_linux_authorization_says_what_it_approves(self) -> None:
         with (
@@ -62,7 +69,7 @@ class AdministratorPromptTests(unittest.TestCase):
         ):
             remap_linux_install.authorize_administrator(Path("."), "uninstall")
 
-        run.assert_called_once_with(("/usr/bin/sudo", "-v"), Path("."))
+        run.assert_called_once_with(("/usr/bin/sudo", "/usr/bin/true"), Path("."))
 
     def test_only_the_original_sudo_is_trusted_to_expand_escapes(self) -> None:
         cases = {
