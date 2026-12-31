@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
-use remap_linux::{ActivationRecord, LinkIndex};
+use remap_linux::{ActivationRecord, Carrier, LinkIndex};
 
 use crate::native_transaction::{NativeResolverTransaction, NativeStartupObservation};
 use crate::supervisor::SupervisorConfig;
@@ -67,18 +67,18 @@ pub(crate) async fn startup_observation(
     }
 }
 
-/// Whether the link has a physical connection. A manager that cannot say
-/// counts as connected, so nothing is changed on a guess.
-pub(crate) async fn has_carrier(
+/// The link's physical connection. A read that takes too long counts as
+/// connected.
+pub(crate) async fn carrier(
     transaction: &BoundedWorker<NativeResolverTransaction>,
     shutdown: &mut tokio::sync::watch::Receiver<bool>,
-) -> io::Result<bool> {
+) -> io::Result<Carrier> {
     let call = transaction.call(NATIVE_READ_CALL_TIMEOUT, |transaction| {
-        transaction.has_carrier()
+        transaction.carrier()
     });
     match call_with_shutdown(call, shutdown).await? {
-        BoundedCall::Completed(answer) => Ok(answer.unwrap_or(true)),
-        BoundedCall::TimedOut => Ok(true),
+        BoundedCall::Completed(carrier) => Ok(carrier),
+        BoundedCall::TimedOut => Ok(Carrier::Present),
     }
 }
 

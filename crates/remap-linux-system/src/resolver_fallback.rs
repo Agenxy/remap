@@ -17,8 +17,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use remap_linux::{
-    ActivationPhase, ActivationRecord, LinkIndex, LinuxErrorKind, LinuxResult, RearmDamping,
-    ResolverFallback, same_upstream_set,
+    ActivationPhase, ActivationRecord, Carrier, LinkIndex, LinuxErrorKind, LinuxResult,
+    RearmDamping, ResolverFallback, same_upstream_set,
 };
 use remap_protocol::{SystemCommand, SystemResult, UpstreamFailure};
 
@@ -28,7 +28,7 @@ use crate::resolver_generation::timestamp_after;
 use crate::resolver_stability::{deadline_reached, seeded};
 use crate::resolver_upstreams::{state_upstreams, upstreams};
 use crate::resolver_worker::{
-    BoundedWorker, EffectCall, SettledCall, call_effect_with_shutdown, has_carrier,
+    BoundedWorker, EffectCall, SettledCall, call_effect_with_shutdown, carrier,
     load as worker_load, platform_error, startup_observation as worker_startup_observation,
 };
 use crate::supervisor::{
@@ -84,9 +84,33 @@ pub(crate) enum BypassCause {
     Disconnected,
 }
 
-/// How long a connection must stay lost before it counts, so a Wi-Fi network
-/// that hands over between access points keeps Remap DNS.
-const DISCONNECTED_FOR: Duration = Duration::from_millis(400);
+const CARRIER_INTERVAL: Duration = Duration::from_millis(100);
+
+/// How long a connection must stay lost before it counts. A Wi-Fi adapter
+/// loses its connection briefly each time it changes between access points.
+const fn lost_after(carrier: Carrier) -> Option<Duration> {
+    match carrier {
+        Carrier::Present => None,
+        Carrier::Lost => Some(Duration::from_millis(400)),
+        Carrier::WirelessLost => Some(Duration::from_secs(2)),
+    }
+}
+
+/// Whether the connection stays lost, reading it again until it counts as
+/// lost or is back. An error, such as a requested stop, ends the wait.
+pub(crate) async fn stays_lost<R>(mut read: impl FnMut() -> R) -> io::Result<bool>
+where
+    R: Future<Output = io::Result<Carrier>>,
+{
+    let started = tokio::time::Instant::now();
+    while let Some(limit) = lost_after(read().await?) {
+        if started.elapsed() >= limit {
+            return Ok(true);
+        }
+        tokio::time::sleep(CARRIER_INTERVAL).await;
+    }
+    Ok(false)
+}
 
 /// Restores ordinary DNS once the link has lost its physical connection, and
 /// reports whether it did. `NetworkManager` keeps such a link activated for
@@ -98,11 +122,12 @@ pub(crate) async fn bypass_if_disconnected(
     supervised: &mut Supervised,
     shutdown: &mut tokio::sync::watch::Receiver<bool>,
 ) -> io::Result<bool> {
-    if has_carrier(transaction, shutdown).await? {
-        return Ok(false);
-    }
-    tokio::time::sleep(DISCONNECTED_FOR).await;
-    if has_carrier(transaction, shutdown).await? {
+    let stopping = shutdown.clone();
+    let lost = stays_lost(|| {
+        let mut stopping = stopping.clone();
+        async move { carrier(transaction, &mut stopping).await }
+    });
+    if !lost.await? {
         return Ok(false);
     }
     let cause = BypassCause::Disconnected;
@@ -260,7 +285,7 @@ pub(crate) async fn reconcile_bypassed(
 ) -> io::Result<()> {
     let health = channel.exchange(SystemCommand::ResolverHealth).await;
     let now = supervised.now();
-    let ready = health.is_ok() && has_carrier(transaction, shutdown).await?;
+    let ready = health.is_ok() && carrier(transaction, shutdown).await? == Carrier::Present;
     supervised.fallback.note_probe(now, ready);
     let Ok(health) = health else {
         return Ok(());

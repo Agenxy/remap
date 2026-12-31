@@ -9,6 +9,9 @@ verification fails restores. The SystemConfiguration effects are proven
 against the model in the Swift tests and the daemon's liveness over real
 sockets; neither has yet run against a live VPN on a Mac.
 
+Amended 2026-12-31: a lost physical connection on Linux is a third reason to
+restore ordinary DNS (ADR-0049).
+
 Amended 2026-10-31: the Linux supervisor now acts on the verdict too
 ("Linux restores ordinary DNS the same way" below). That amendment adds two
 phases to the `remap.linux-resolver/v2` activation record (ADR-0008) and

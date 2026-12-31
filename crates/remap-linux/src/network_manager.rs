@@ -38,8 +38,6 @@ const DNS_PRIORITY: &str = "dns-priority";
 const LEGACY_DNS: &str = "dns";
 const METHOD: &str = "method";
 const EXCLUSIVE_PRIORITY: i32 = i32::MIN;
-/// `NM_DEVICE_INTERFACE_FLAG_CARRIER`.
-const INTERFACE_FLAG_CARRIER: u32 = 0x1_0000;
 const REAPPLY_PRESERVE_EXTERNAL_IP: u32 = 1;
 const DEVICE_STATE_ACTIVATED: u32 = 100;
 const NETWORK_MANAGER_SERVICE: &str = "org.freedesktop.NetworkManager";
@@ -367,14 +365,10 @@ where
         self.backend.snapshot()
     }
 
-    /// Whether the interface has a physical connection. `NetworkManager` keeps
-    /// a device activated for several seconds after its cable is pulled.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when `NetworkManager` cannot report the interface.
-    pub fn has_carrier(&self) -> LinuxResult<bool> {
-        self.backend.has_carrier()
+    /// The physical connection of the selected interface.
+    #[must_use]
+    pub fn carrier(&self) -> crate::Carrier {
+        crate::Carrier::read(&self.backend.interface_name)
     }
 
     /// Returns a complete observation only while `NetworkManager` reports the
@@ -600,17 +594,6 @@ impl NetworkManagerBackend {
             Ok(proxy.managed().await.map_err(|_error| bus_error())?
                 && proxy.state().await.map_err(|_error| bus_error())? == DEVICE_STATE_ACTIVATED)
         })
-    }
-
-    fn has_carrier(&self) -> LinuxResult<bool> {
-        let flags = zbus::block_on(async {
-            self.device_proxy()
-                .await?
-                .interface_flags()
-                .await
-                .map_err(|_error| bus_error())
-        })?;
-        Ok(flags & INTERFACE_FLAG_CARRIER != 0)
     }
 
     fn startup_observation(
@@ -918,9 +901,6 @@ trait NetworkManagerDevice {
 
     #[zbus(property, name = "State")]
     fn state(&self) -> zbus::Result<u32>;
-
-    #[zbus(property, name = "InterfaceFlags")]
-    fn interface_flags(&self) -> zbus::Result<u32>;
 
     #[zbus(name = "GetAppliedConnection")]
     fn get_applied_connection(&self, flags: u32) -> zbus::Result<(Settings, u64)>;
