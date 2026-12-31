@@ -229,7 +229,7 @@ async fn lost_with(readings: Vec<io::Result<Carrier>>, then: Carrier) -> io::Res
     stays_lost(|| std::future::ready(readings.next().unwrap_or(Ok(then)))).await
 }
 
-#[tokio::test(flavor = "current_thread")]
+#[tokio::test(start_paused = true)]
 async fn only_a_connection_that_stays_lost_restores_ordinary_dns() -> io::Result<()> {
     assert!(!lost_with(vec![], Carrier::Present).await?);
     let brief = vec![Ok(Carrier::Lost), Ok(Carrier::Lost)];
@@ -240,7 +240,7 @@ async fn only_a_connection_that_stays_lost_restores_ordinary_dns() -> io::Result
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_requested_stop_ends_the_wait_for_a_connection() {
     let stopped = vec![
         Ok(Carrier::Lost),

@@ -595,9 +595,7 @@ def verify_installed_product(
     verify_installed_assets(root)
     # Only an active installation on ordinary DNS carries a hint (ADR-0036).
     ordinary_dns = status.installation_state == "active" and status.hint is not None
-    verify_doctor(
-        _json_command(doctor, root), version, resolver_serving=not ordinary_dns
-    )
+    verify_doctor(_json_command(doctor, root), version, ordinary_dns=ordinary_dns)
     if status.hint is not None:
         print(f"Note: {terminal_text(status.hint)}")
 
@@ -745,12 +743,12 @@ def _require_exact(expected: Path, installed: Path) -> None:
 
 
 def verify_doctor(
-    document: dict[str, object], version: str, *, resolver_serving: bool = True
+    document: dict[str, object], version: str, *, ordinary_dns: bool = False
 ) -> None:
     """Require the installed CLI to prove complete authenticated readiness.
 
-    While the native lifecycle reports ordinary DNS, the daemon rightly holds
-    no resolver plan, so that part of its readiness must be absent.
+    While the native lifecycle reports ordinary DNS, the daemon may rightly
+    hold no resolver plan, so only that part of its readiness may be absent.
     """
     result = document.get("result")
     if not isinstance(result, dict):
@@ -762,7 +760,10 @@ def verify_doctor(
         or document.get("command") != "doctor"
         or data.get("version") != version
         or data.get("authority") != "ready"
-        or data.get("native_install") is not resolver_serving
+        or not (
+            data.get("native_install") is True
+            or (ordinary_dns and data.get("native_install") is False)
+        )
         or data.get("dns_listener") is not True
         or data.get("http_gateway") is not True
         or data.get("telemetry") != "none"

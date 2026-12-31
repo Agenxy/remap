@@ -53,11 +53,11 @@ supervisor restores ordinary DNS with the bypass ADR-0036 defines.
 
 Mapped names usually return 5 seconds after the cable is back, where they
 returned after about 1 to 3 seconds before. After recent faults the wait those
-faults earned still applies.
+faults earned still applies. Ordinary names no longer wait.
 
 An update while the cable is out succeeds and says that ordinary DNS is in
 effect. The installer's last check used to call it a failure, although the
-update had been committed. Ordinary names no longer wait.
+update had been committed.
 
 ## Validation
 
