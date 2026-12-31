@@ -168,10 +168,7 @@ impl SystemdResolved {
     #[cfg(target_os = "linux")]
     pub fn connect(link: LinkIndex) -> LinuxResult<Self> {
         let connection = system_connection()?;
-        let interface_name = nix::net::if_::if_indextoname(link.get())
-            .map_err(|_error| invalid_scope())?
-            .into_string()
-            .map_err(|_error| invalid_scope())?;
+        let interface_name = present_interface_name(link)?.ok_or_else(invalid_scope)?;
         let network_manager = network_manager_owns(&connection, &interface_name)?;
         let networkd_link = networkd_link(&connection, link)?;
         if network_manager && networkd_link.is_some() {
@@ -210,19 +207,20 @@ impl SystemdResolved {
     ///
     /// # Errors
     ///
-    /// Returns an ownership conflict when another manager positively claims
-    /// the link, or when the kernel interface identity changed.
+    /// Returns an error when another manager positively claims the link, or
+    /// when a different interface now holds its index.
     #[cfg(target_os = "linux")]
     pub fn expected_manager_ready(
         link: LinkIndex,
         interface_name: &str,
         manager: ResolverLinkManager,
     ) -> LinuxResult<bool> {
+        // An adapter that is not there yet, as at startup or while unplugged,
+        // is one to wait for. Only a different interface is a conflict.
+        let Some(current_interface) = present_interface_name(link)? else {
+            return Ok(false);
+        };
         let connection = system_connection()?;
-        let current_interface = nix::net::if_::if_indextoname(link.get())
-            .map_err(|_error| invalid_scope())?
-            .into_string()
-            .map_err(|_error| invalid_scope())?;
         if current_interface != interface_name {
             return Err(invalid_scope());
         }
@@ -278,10 +276,7 @@ impl SystemdResolved {
 
     #[cfg(target_os = "linux")]
     fn startup_ready(&self, link: LinkIndex) -> LinuxResult<bool> {
-        let interface_name = nix::net::if_::if_indextoname(link.get())
-            .map_err(|_error| invalid_scope())?
-            .into_string()
-            .map_err(|_error| invalid_scope())?;
+        let interface_name = present_interface_name(link)?.ok_or_else(invalid_scope)?;
         if interface_name != self.interface_name {
             return Err(LinuxError::new(
                 LinuxErrorKind::InvalidScope,
@@ -355,15 +350,23 @@ fn expected_manager_ready(
     }
 }
 
+/// The name of the interface that holds this index now, or none when no
+/// interface does. `nix` reports a missing interface as an empty name.
+#[cfg(target_os = "linux")]
+pub(crate) fn present_interface_name(link: LinkIndex) -> LinuxResult<Option<String>> {
+    let Ok(name) = nix::net::if_::if_indextoname(link.get()) else {
+        return Ok(None);
+    };
+    let name = name.into_string().map_err(|_error| invalid_scope())?;
+    Ok((!name.is_empty()).then_some(name))
+}
+
 #[cfg(target_os = "linux")]
 fn inspect_with_connection(
     connection: &zbus::Connection,
     link: LinkIndex,
 ) -> LinuxResult<ResolverLinkInspection> {
-    let interface_name = nix::net::if_::if_indextoname(link.get())
-        .map_err(|_error| invalid_scope())?
-        .into_string()
-        .map_err(|_error| invalid_scope())?;
+    let interface_name = present_interface_name(link)?.ok_or_else(invalid_scope)?;
     let network_manager = network_manager_owns(connection, &interface_name)?;
     let networkd = networkd_link(connection, link)?.is_some();
     if network_manager && networkd {
@@ -776,8 +779,22 @@ const fn network_manager_unsupported() -> LinuxError {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{MutationAdapter, expected_manager_ready, systemd_startup_ready};
-    use crate::{LinuxErrorKind, ResolverLinkManager};
+    use super::{MutationAdapter, SystemdResolved, expected_manager_ready, systemd_startup_ready};
+    use crate::{LinkIndex, LinuxErrorKind, ResolverLinkManager};
+
+    #[test]
+    fn an_adapter_that_is_not_there_yet_is_waited_for() -> Result<(), crate::LinuxError> {
+        let absent = LinkIndex::new(2_147_483_647)?;
+        assert_eq!(
+            SystemdResolved::expected_manager_ready(
+                absent,
+                "enp2s0",
+                ResolverLinkManager::NetworkManager,
+            ),
+            Ok(false)
+        );
+        Ok(())
+    }
 
     #[test]
     fn expected_manager_absence_retries_but_positive_other_ownership_conflicts() {

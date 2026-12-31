@@ -15,6 +15,7 @@ use crate::resolver_stability::{
     ObservationStability, SteadyObservation, deadline_reached as steady_deadline_reached,
     evaluate_steady_observation, seeded as seeded_steady_stability,
 };
+use crate::resolver_stand_down::stand_down;
 use crate::resolver_upstreams::upstreams;
 use crate::resolver_worker::{
     BoundedWorker, EffectCall, SettledCall, call_effect_with_shutdown, call_with_shutdown_settled,
@@ -78,9 +79,11 @@ pub(crate) async fn serve(config: SupervisorConfig) -> io::Result<()> {
             .await
         {
             Ok(SupervisorStartup::Running(initialized)) => initialized,
-            Ok(SupervisorStartup::Stopped(initialized)) => {
-                drop(initialized);
-                return Ok(());
+            Ok(SupervisorStartup::Stopped(None)) => return Ok(()),
+            Ok(SupervisorStartup::Stopped(Some(initialized))) => {
+                let channel = SystemChannel::new(config.system_socket.clone(), config.daemon_uid);
+                let transaction = BoundedWorker::new(initialized.transaction)?;
+                return stand_down(&transaction, &channel, &initialized.record).await;
             }
             Err(error) => return Err(error),
         };
@@ -122,7 +125,7 @@ pub(crate) async fn serve(config: SupervisorConfig) -> io::Result<()> {
             }
             result = shutdown.changed() => {
                 result.map_err(|_error| io::Error::other("the supervisor shutdown monitor stopped"))?;
-                return Ok(());
+                return stand_down(&transaction, &channel, &supervised.record).await;
             }
         };
         if !reconcile {
@@ -135,7 +138,9 @@ pub(crate) async fn serve(config: SupervisorConfig) -> io::Result<()> {
         };
         match reconciled {
             Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                return stand_down(&transaction, &channel, &supervised.record).await;
+            }
             Err(error) => return Err(error),
         }
     }

@@ -935,7 +935,10 @@ fn generated_units_are_loopback_only_and_drop_process_privilege() -> LinuxResult
             && !unit.contains("Restart=")
     }));
     assert!(resolver.contains("Restart=on-failure"));
-    assert!(resolver.contains("Wants=network-online.target\n"));
+    // Stopping remapd must not take the service that keeps DNS working with it.
+    assert!(resolver.contains("Wants=network-online.target remapd.service\n"));
+    assert!(resolver.contains("Requires=systemd-resolved.service\n"));
+    assert!(!resolver.contains("PartOf="));
     assert!(resolver.contains("After=network-online.target"));
     assert!(!resolver.contains("ExecStartPre="));
     Ok(())

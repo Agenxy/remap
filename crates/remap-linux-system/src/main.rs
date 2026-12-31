@@ -54,6 +54,8 @@ mod resolver_generation;
 #[cfg(target_os = "linux")]
 mod resolver_stability;
 #[cfg(target_os = "linux")]
+mod resolver_stand_down;
+#[cfg(target_os = "linux")]
 mod resolver_upstreams;
 #[cfg(target_os = "linux")]
 mod resolver_worker;

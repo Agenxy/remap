@@ -218,14 +218,14 @@ restores ordinary DNS at once (ADR-0030):
   fail, including the publication that completes a re-arm, the supervisor
   bypasses as for the upstream verdict, journals "the
   Remap daemon is not answering its resolver channel", and then exits with a
-  failure. The resolver unit has `Requires=remapd.service` and
+  failure. The resolver unit has `Wants=remapd.service` (ADR-0048) and
   `Restart=on-failure`, so systemd restarts the supervisor a second later and
   starts the daemon with it if it stopped. Nothing else would: the daemon's
   sockets are activated by DNS that no longer reaches them once ordinary DNS
   is in effect. The supervisor exits once per bypass; a supervisor that
   starts bypassed never exits on a failed probe, so it cannot reach systemd's
-  start limit. If systemd cannot start the daemon, the supervisor's start
-  fails on the dependency and the link stays on ordinary DNS.
+  start limit. If systemd cannot start the daemon, the supervisor runs
+  bypassed and the link stays on ordinary DNS.
 - **At startup.** A supervisor that recovers an active record and whose daemon
   does not answer within the 15-second startup wait, or whose first
   publication finds the daemon gone, bypasses from a stable observation of the

@@ -181,6 +181,21 @@ control when checking reachability. The HTTP example assumes a local service is
 already listening on port 8080. Certificate, origin, redirect, cookie, and
 content-security failures remain visible by design.
 
+## Turn Remap off for a while
+
+```sh
+sudo systemctl stop remap-resolver remapd
+```
+
+Ordinary names keep working, and mapped names stop. Turn Remap on again with:
+
+```sh
+sudo systemctl start remap-resolver
+```
+
+Mapped names return after a few seconds. Remap also starts again when the
+computer does.
+
 ## Update and interruption recovery
 
 An update reuses the installed account, group, owner UID, and link. It presents

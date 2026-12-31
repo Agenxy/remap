@@ -30,6 +30,13 @@ impl SystemdManager {
         zbus::block_on(self.proxy()?.reload()).map_err(manager_error)
     }
 
+    /// Whether the computer is shutting down or restarting.
+    pub(crate) fn host_is_stopping(&self) -> io::Result<bool> {
+        zbus::block_on(self.proxy()?.system_state())
+            .map(|state| state == "stopping")
+            .map_err(manager_error)
+    }
+
     pub(crate) fn start(&self, unit: &str) -> io::Result<()> {
         self.start_transaction(unit, &[])
     }
@@ -461,6 +468,9 @@ trait SystemdManagerApi {
 
     #[zbus(name = "GetUnit")]
     fn get_unit(&self, name: &str) -> zbus::Result<OwnedObjectPath>;
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn system_state(&self) -> zbus::Result<String>;
 }
 
 #[zbus::proxy(

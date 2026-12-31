@@ -25,6 +25,23 @@ pub(crate) fn resolver_lock_directory() -> io::Result<PathBuf> {
     Ok(PathBuf::from(AUTHORITY_DIRECTORY))
 }
 
+/// Whether an install, update, repair or removal holds the lifecycle lock now.
+/// An unreadable lock counts as held, so nothing is written beside one.
+pub(crate) fn lifecycle_in_progress() -> bool {
+    lock_is_held(&Path::new(AUTHORITY_DIRECTORY).join(LIFECYCLE_LOCK))
+}
+
+fn lock_is_held(path: &Path) -> bool {
+    match OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_CLOEXEC)
+        .open(path)
+    {
+        Ok(file) => Flock::lock(file, FlockArg::LockSharedNonblock).is_err(),
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
+}
+
 fn ensure_directory() -> io::Result<()> {
     create_private_directory(Path::new(AUTHORITY_DIRECTORY), 0o700)
 }
@@ -56,7 +73,20 @@ mod tests {
 
     use nix::unistd::Uid;
 
-    use super::acquire_lock;
+    use super::{acquire_lock, lock_is_held};
+
+    #[test]
+    fn a_running_lifecycle_is_seen_without_taking_its_lock() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("lifecycle.lock");
+        assert!(!lock_is_held(&path));
+        let running = acquire_lock(&path, Uid::effective().as_raw())?;
+        assert!(lock_is_held(&path));
+        drop(running);
+        assert!(!lock_is_held(&path));
+        drop(acquire_lock(&path, Uid::effective().as_raw())?);
+        Ok(())
+    }
 
     #[test]
     fn lock_inode_is_stable_across_three_contenders() -> std::io::Result<()> {
