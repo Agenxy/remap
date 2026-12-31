@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Map arbitrary hostnames to addresses and routed services"
 readme = "../../README.md"
 keywords = ["dns", "hostname", "networking", "proxy", "routing"]

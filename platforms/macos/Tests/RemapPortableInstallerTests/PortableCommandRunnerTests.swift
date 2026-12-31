@@ -6,7 +6,7 @@ import RemapInstallKit
 import Testing
 
 @Test
-func commandRunnerRejectsRelativeExecutables() throws {
+func commandRunnerRejectsRelativeExecutables() {
     #expect(throws: Error.self) {
         _ = try PortableCommandRunner().run(
             executable: "security",
@@ -55,7 +55,7 @@ func commandRunnerKillsDescendantsThatKeepOutputOpen() throws {
 }
 
 @Test
-func commandRunnerStopsUnboundedOutput() throws {
+func commandRunnerStopsUnboundedOutput() {
     let started = ContinuousClock.now
     #expect(throws: InstallError.self) {
         _ = try PortableCommandRunner().run(

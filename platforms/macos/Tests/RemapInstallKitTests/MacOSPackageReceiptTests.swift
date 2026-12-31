@@ -30,7 +30,7 @@ func packageReceiptAcceptsMacOSRootInstallLocationEncoding() throws {
 }
 
 @Test
-func packageReceiptRejectsNonRootInstallLocation() throws {
+func packageReceiptRejectsNonRootInstallLocation() {
     let store = MacOSPackageReceiptStore(runner: ReceiptRunner { _ in
         try MacOSPackageReceiptResult(
             exitStatus: 0,
@@ -44,7 +44,7 @@ func packageReceiptRejectsNonRootInstallLocation() throws {
 }
 
 @Test
-func packageReceiptRejectsAnotherIdentifier() throws {
+func packageReceiptRejectsAnotherIdentifier() {
     let store = MacOSPackageReceiptStore(runner: ReceiptRunner { _ in
         try MacOSPackageReceiptResult(
             exitStatus: 0,
@@ -88,7 +88,7 @@ func packageReceiptForgetRequiresTheReviewedVersionAndVerifiesRemoval() throws {
 }
 
 @Test
-func packageReceiptNeverForgetsAnUnreviewedReceipt() throws {
+func packageReceiptNeverForgetsAnUnreviewedReceipt() {
     let forgetCount = Mutex(0)
     let store = MacOSPackageReceiptStore(runner: ReceiptRunner { command in
         if command == .forget {

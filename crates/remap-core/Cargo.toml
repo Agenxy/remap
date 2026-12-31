@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Safe domain and policy primitives for Remap"
 readme = "../../README.md"
 keywords = ["dns", "hostname", "networking", "routing"]

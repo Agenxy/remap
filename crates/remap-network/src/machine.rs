@@ -154,8 +154,7 @@ impl PeerMachineStatus {
     pub fn reports(&self) -> Vec<ListenerReport> {
         self.reports
             .lock()
-            .map(|reports| reports.clone())
-            .unwrap_or_default()
+            .map_or_default(|reports| reports.clone())
     }
 
     fn replace(&self, reports: Vec<ListenerReport>) {

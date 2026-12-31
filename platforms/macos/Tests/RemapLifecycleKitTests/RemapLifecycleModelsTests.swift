@@ -32,7 +32,7 @@ func configuredLifecycleSourceRequestsOmitUserControlledPackagePaths() throws {
 }
 
 @Test
-func lifecycleRequestRejectsFieldsThatDoNotBelongToItsAction() throws {
+func lifecycleRequestRejectsFieldsThatDoNotBelongToItsAction() {
     #expect(throws: InstallError.self) {
         _ = try RemapLifecycleRequest(
             action: .status,
@@ -91,7 +91,7 @@ func lifecycleClientRejectsAMismatchedResponseAction() async throws {
 }
 
 @Test
-func lifecycleResponseRejectsAPayloadForAnotherAction() throws {
+func lifecycleResponseRejectsAPayloadForAnotherAction() {
     #expect(throws: InstallError.self) {
         _ = try RemapLifecycleResponse.success(
             action: .previewRecover,

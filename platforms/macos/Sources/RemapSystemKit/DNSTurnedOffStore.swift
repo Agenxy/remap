@@ -35,8 +35,10 @@ public struct DNSTurnedOffPayload: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
-        let versionCharacters = CharacterSet(charactersIn: "0123456789abcdefghijklmnopqrstuvwxyz"
-            + "ABCDEFGHIJKLMNOPQRSTUVWXYZ.+-")
+        let versionCharacters = CharacterSet(
+            charactersIn: "0123456789abcdefghijklmnopqrstuvwxyz"
+                + "ABCDEFGHIJKLMNOPQRSTUVWXYZ.+-"
+        )
         guard schemaVersion == 1,
               Self.commands.contains(command),
               ownerUID != 0,

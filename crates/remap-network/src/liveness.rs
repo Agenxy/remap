@@ -202,8 +202,7 @@ impl UpstreamLiveness {
     pub(crate) fn upstreams(&self) -> Vec<SocketAddr> {
         self.state
             .lock()
-            .map(|state| state.upstreams.clone())
-            .unwrap_or_default()
+            .map_or_default(|state| state.upstreams.clone())
     }
 
     pub(crate) fn tripped(&self) -> bool {

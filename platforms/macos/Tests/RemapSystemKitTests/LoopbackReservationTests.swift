@@ -163,7 +163,7 @@ func aPortRootCannotBindStaysUnheldWithoutSpinning() throws {
 }
 
 @Test
-func anUnheldListenerOutsideTheRangeRefusesTheWholeList() throws {
+func anUnheldListenerOutsideTheRangeRefusesTheWholeList() {
     let result = ResolverSystemResult(
         activationID: nil,
         activeGeneration: nil,

@@ -4,7 +4,7 @@ NATIVE_TASK = MISE_AUTO_INSTALL=0 \
 	"$$(MISE_AUTO_INSTALL=0 mise which uv)" run \
 	--python "$$(MISE_AUTO_INSTALL=0 mise which python)" \
 	python -m tools.remap_tasks
-MISE_VERSION := 2026.10.23
+MISE_VERSION := 2026.12.22
 export PREFIX REMAP_INSTALL_ROOT REMAP_LINUX_ACCOUNT REMAP_LINUX_LINK REMAP_REHEARSAL_ROOT REMAP_REHEARSAL_URL REMAP_REHEARSAL_SE_KEY
 
 .PHONY: help setup setup-install _require-mise format check release-check test quality dependencies docs name-signing-keys package-macos rehearsal-key rehearsal-publish release-evidence release-evidence-verify install install-cli install-system install-check install-package-macos recover run-macos verify-macos update uninstall uninstall-cli uninstall-system

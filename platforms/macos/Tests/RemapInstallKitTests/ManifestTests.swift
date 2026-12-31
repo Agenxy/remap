@@ -5,7 +5,7 @@ import Foundation
 import Testing
 
 @Test
-func digestIsCanonicalLowercaseSha256() throws {
+func digestIsCanonicalLowercaseSha256() {
     let digest = InstallDigest.hash(Data("remap".utf8))
     #expect(digest.value.count == 64)
     #expect(digest.value == digest.value.lowercased())

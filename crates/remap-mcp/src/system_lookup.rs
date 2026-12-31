@@ -105,8 +105,7 @@ pub async fn probe(name: String, expected: &[IpAddr]) -> SystemLookup {
         .await
         .ok()
         .and_then(Result::ok)
-        .map(|addresses| addresses.map(|address| address.ip()).collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|addresses| addresses.map(|address| address.ip()).collect::<Vec<_>>());
     classify(name, &answers, expected)
 }
 

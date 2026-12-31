@@ -54,7 +54,7 @@ func servicesOnTheSameResolversActivateTheOneMacOSRanksPrimary() throws {
 }
 
 @Test
-func servicesTheGlobalResolverCannotTellApartAreStillRefused() throws {
+func servicesTheGlobalResolverCannotTellApartAreStillRefused() {
     let snapshot = NetworkSnapshot(
         services: [service(wifi, ["192.0.2.1"]), service(lan, ["198.51.100.1"])],
         globalServers: ["203.0.113.9"],
@@ -66,7 +66,7 @@ func servicesTheGlobalResolverCannotTellApartAreStillRefused() throws {
 }
 
 @Test
-func aGlobalResolverOnAServiceWithoutUsableDNSIsRefused() throws {
+func aGlobalResolverOnAServiceWithoutUsableDNSIsRefused() {
     // The global resolver names a service that is not among the usable ones,
     // so activation cannot configure it and writes nothing.
     let snapshot = NetworkSnapshot(

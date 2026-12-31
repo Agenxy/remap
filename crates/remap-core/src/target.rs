@@ -273,10 +273,11 @@ impl HttpUpstream {
         if authority.matches(':').count() > 1 {
             return Err(HttpUpstreamError::UnbracketedIpv6);
         }
-        let (raw_host, port) = authority.rsplit_once(':').map_or_else(
-            || Ok((authority, None)),
-            |(host, raw_port)| Self::parse_port(raw_port).map(|port| (host, Some(port))),
-        )?;
+        let (raw_host, port) = authority
+            .rsplit_once(':')
+            .map_or(Ok((authority, None)), |(host, raw_port)| {
+                Self::parse_port(raw_port).map(|port| (host, Some(port)))
+            })?;
         if raw_host.is_empty() {
             return Err(HttpUpstreamError::MissingHost);
         }

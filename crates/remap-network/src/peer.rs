@@ -190,9 +190,8 @@ impl SupgangResolver {
     /// a daemon's PATH does not list. `None` when it is nowhere.
     #[must_use]
     pub fn discover() -> Option<Self> {
-        let mut candidates: Vec<PathBuf> = std::env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default();
+        let mut candidates: Vec<PathBuf> =
+            std::env::var_os("PATH").map_or_default(|path| std::env::split_paths(&path).collect());
         if let Some(home) = std::env::var_os("HOME") {
             let home = PathBuf::from(home);
             candidates.push(home.join(".local").join("bin"));

@@ -186,8 +186,7 @@ impl Scripted {
     pub(crate) fn commands(&self) -> Vec<Command> {
         self.commands
             .lock()
-            .map(|commands| commands.clone())
-            .unwrap_or_default()
+            .map_or_default(|commands| commands.clone())
     }
 }
 

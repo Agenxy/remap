@@ -42,7 +42,7 @@ func lifecycleConfigurationRejectsAHelperSignedByAnotherRoot() throws {
 }
 
 @Test
-func lifecycleConfigurationRejectsAConfiguredSourceOutsideItsDigestBoundRoot() throws {
+func lifecycleConfigurationRejectsAConfiguredSourceOutsideItsDigestBoundRoot() {
     #expect(throws: InstallError.self) {
         _ = try RemapLifecycleServiceConfiguration(
             ownerUID: 501,
@@ -154,7 +154,7 @@ func lifecycleCallerAcceptsOnlyTheConfiguredLocallySignedClient() throws {
 }
 
 @Test
-func lifecycleConfigurationRejectsAClientSignedByAnotherRoot() throws {
+func lifecycleConfigurationRejectsAClientSignedByAnotherRoot() {
     #expect(throws: InstallError.self) {
         _ = try fixtureConfiguration(client: fixtureIdentity(
             identifier: "org.agenxy.Remap.lifecycle-cli",

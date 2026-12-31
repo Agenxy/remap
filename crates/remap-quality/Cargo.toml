@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Native structural quality gates for the Remap repository"
 readme = "../../README.md"
 publish = false
